@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/qingpeng2016/ai-agent-paper/common/constants"
+	"github.com/qingpeng2016/fizzpay/common/constants"
 )
 
 func TestCountUpgradeBillingCycles(t *testing.T) {

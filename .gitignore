@@ -26,6 +26,9 @@ go.work.sum
 deploy/.deploy.env
 deploy/.cache/
 
+# ThinkPHP / web-pc local runtime (may contain OSS keys, JWT, etc.)
+front/web-pc/runtime/
+
 # Log files
 /log/
 /log/*

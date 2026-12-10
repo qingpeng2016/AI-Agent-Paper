@@ -2,7 +2,7 @@ package mysqlclient
 
 import (
 	"fmt"
-	"github.com/qingpeng2016/ai-agent-paper/conf"
+	"github.com/qingpeng2016/fizzpay/conf"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm/logger"
 	"gorm.io/plugin/dbresolver"

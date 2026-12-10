@@ -1,40 +1,45 @@
-# AI-Agent-Paper 部署
+# FizzPay 部署（测试机 216.236.43.172）
 
-本机只做 **SSH + 上传 `conf/local.conf.yaml`**（`run_conf=local` 时）。  
-**代码拉取、`go run`、启停** 全部在服务器 `MALL_APP_DIR` 执行。
-
-## 两个进程（可同时跑）
-
-| 脚本 | 服务器命令 | PID/日志 |
-|------|------------|----------|
-| `./deploy-service.sh` | `go run main.go --run_conf=local --run_bot=true` | `logs/ai-agent-paper-bot-*` |
-| `./deploy-api.sh` | `go run main.go --run_conf=local --run_bot=false` | `logs/ai-agent-paper-user-*` |
-
-流程相同：`git checkout .` → 拉分支 → 清理同模式旧进程 → `go run` → 等待就绪。
+## 一次性准备
 
 ```bash
-cp .deploy.env.example .deploy.env   # SSH_PASS、MALL_USER_PORT 等
-chmod +x deploy-service.sh deploy-api.sh deploy-backend.sh
-
-./deploy-service.sh master           # bot
-./deploy-api.sh master               # HTTP API（端口见 local.conf / MALL_USER_PORT）
-
-./deploy-service.sh master status
-./deploy-api.sh master restart
+cd /path/to/Fizzpay/deploy
+cp .deploy.env.example .deploy.env
+# 编辑 .deploy.env：SSH 密码、DB 密码、公网 IP/域名
+chmod +x deploy-php.sh deploy-go.sh
 ```
 
-`.deploy.env` 中 **`MALL_BOT_RUN_CONF`** / **`MALL_USER_RUN_CONF`** 默认 `local`；**`MALL_USER_PORT`** 需与 `conf/local.conf.yaml` 的 `server.port` 一致。
+本机需 **sshpass**（Mac: `brew install hudochenkov/sshpass/sshpass`）。
 
-### 服务器前置
+服务器需已安装：**宝塔 Nginx**、**PHP 8.1**、**MySQL**、Composer（无则脚本尝试下载）。
 
-1. **git**（`GIT_REPO_URL` 为 git@ 时，服务器需能读 GitHub）
-2. **Go 1.22+**（`PAPER_GO_ROOT=/usr/local/go` 可选）
-3. `conf/local.conf.yaml` 由本机上传
-4. 原生选题 **只调 `aris` CLI**（`PAPER_ARIS_CLI` / `PAPER_ARIS_EXECUTOR=aris`）；服务器需 **`aris` 在 PATH** 且已 `aris setup`，**不要**依赖仓库内 `libs/aris` 源码
-5. **`conf/aris_idea_discovery.yaml` → `workspace.inout_root`**：ARIS 工作区须在 **Git 仓库外**（默认 `/www/wwwroot/AI-Agent-Paper-runtime/inout`）；进程启动时会 **自动创建** 该目录。旧数据在仓库内 `inout/` 时需迁移或新建 run。`PAPER_INOUT_ROOT` 可覆盖 yaml。
+## 日常发布
 
-**本机调试 ARIS 输出**：终端里 `go run main.go --run_conf=local --run_bot=true` 且 stderr/stdout 为 TTY 时，会自动 `--output-format text` 并把子进程 stdout/stderr 实时打到屏幕（与 `.paper/invoke/logs/*` 一致）。nohup 无 TTY 时用 `json`、不刷屏。`PAPER_ARIS_CLI_CONSOLE=1|0` 强制开/关 mirror；`PAPER_ARIS_CLI_OUTPUT_FORMAT=text|json` 覆盖输出格式（json 模式下运行中常无中间 stdout，只有 30s 心跳）。
+```bash
+# 1) PHP：同步代码、composer、数据库迁移、Nginx 站点
+./deploy-php.sh deploy
 
-### 底层入口
+# 2) Go OpenAPI：同步代码、上传 conf/test.conf.yaml、go run 监听 127.0.0.1:8886
+./deploy-go.sh main deploy
+```
 
-`./deploy-backend.sh <分支> [deploy|restart|stop|status] [user|bot]`
+仅重载 Nginx：`./deploy-php.sh nginx-only`
+
+查看状态：`./deploy-php.sh status` 与 `./deploy-go.sh main status`
+
+重启 Go：`./deploy-go.sh main restart`
+
+## 访问地址（默认 HTTP）
+
+| 用途 | URL |
+|------|-----|
+| 商户后台 | `http://216.236.43.172/team.php` |
+| 运营后台 | `http://216.236.43.172/fizzpayadmin/login.html` |
+| 系统管理登录 | `http://216.236.43.172/admin/login.html` |
+| OpenAPI 健康检查 | `http://216.236.43.172/api/v1/test` |
+
+ThinkAdmin 初始账号：`admin` / `admin`（请上线后立即修改）。
+
+Go 配置：`conf/test.conf.yaml`（部署时自动上传到服务器 `APP_DIR/conf/`）。
+
+Nginx 将 `/api/v1`、`/v1`、`/fizzpay/v1`、`/fizzpay/checkout/index.html` 反代到本机 `127.0.0.1:8886`；商户工作台 `/fizzpay/console/` 由 PHP 处理。

@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/qingpeng2016/ai-agent-paper/common/errorx"
-	"github.com/qingpeng2016/ai-agent-paper/common/notification"
+	"github.com/qingpeng2016/fizzpay/common/errorx"
+	"github.com/qingpeng2016/fizzpay/common/notification"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"

@@ -24,7 +24,7 @@ deploy_common_init() {
   : "${SSH_PASS:?请在 .deploy.env 设置 SSH_PASS}"
 
   SSH_PORT="${SSH_PORT:-22}"
-  MALL_APP_DIR="${MALL_APP_DIR:-/www/wwwroot/AI-Agent-Paper}"
+  MALL_APP_DIR="${MALL_APP_DIR:-/www/wwwroot/fizzpay}"
   MALL_USER_RUN_CONF="${MALL_USER_RUN_CONF:-prod}"
   MALL_BOT_RUN_CONF="${MALL_BOT_RUN_CONF:-local}"
   MALL_USER_PORT="${MALL_USER_PORT:-8886}"
@@ -37,11 +37,11 @@ deploy_common_init() {
   WEB_BUILD_CMD="${WEB_BUILD_CMD:-pnpm install && pnpm build}"
   # 生产打包写入 web-pc/.env.production（路径含 /api/v1，base 不要末尾斜杠）
   VITE_API_BASE_URL="${VITE_API_BASE_URL:-}"
-  MALL_BIN_NAME="${MALL_BIN_NAME:-ai-agent-paper}"
+  MALL_BIN_NAME="${MALL_BIN_NAME:-fizzpay}"
   GIT_FETCH_TIMEOUT="${GIT_FETCH_TIMEOUT:-120}"
   LOCAL_REPO_DIR="${LOCAL_REPO_DIR:-$(cd "$SCRIPT_DIR/.." && pwd)}"
   FRONTEND_DIST_COMMIT_MSG="${FRONTEND_DIST_COMMIT_MSG:-chore(deploy): web-pc dist}"
-  GIT_REPO_URL="${GIT_REPO_URL:-git@github.com:qingpeng2016/AI-Agent-Paper.git}"
+  GIT_REPO_URL="${GIT_REPO_URL:-git@github.com:qingpeng2016/fizzpay.git}"
 
   APP_DIR="$MALL_APP_DIR"
   SSH_TARGET="${SSH_USER}@${SSH_HOST}"
@@ -50,6 +50,9 @@ deploy_common_init() {
     -o StrictHostKeyChecking=accept-new
     -o PreferredAuthentications=password
     -o PubkeyAuthentication=no
+    -o IdentitiesOnly=yes
+    -o IdentityFile=/dev/null
+    -o GSSAPIAuthentication=no
     -p "$SSH_PORT"
   )
   # scp 端口是大写 -P；勿把 SSH_OPTS 直接传给 scp（-p 会被当成「保留时间」+ 本地路径 22）
@@ -57,6 +60,9 @@ deploy_common_init() {
     -o StrictHostKeyChecking=accept-new
     -o PreferredAuthentications=password
     -o PubkeyAuthentication=no
+    -o IdentitiesOnly=yes
+    -o IdentityFile=/dev/null
+    -o GSSAPIAuthentication=no
     -P "$SSH_PORT"
   )
 }
@@ -76,7 +82,7 @@ _deploy_ssh_run() {
   elif command -v expect >/dev/null 2>&1; then
     # shellcheck disable=SC2016
     expect <<EOF
-set timeout 600
+set timeout 3600
 log_user 1
 spawn ssh -o StrictHostKeyChecking=accept-new -o PreferredAuthentications=password -o PubkeyAuthentication=no -p ${SSH_PORT} ${SSH_TARGET} "${remote_cmd}"
 expect {
@@ -174,6 +180,25 @@ ensure_local_node_pnpm() {
 }
 
 # local.conf.yaml 不入库；run_conf=local 时从本机上传到服务器
+deploy_sync_run_conf() {
+  local run_conf="${1:-}"
+  [[ -n "$run_conf" ]] || return 0
+  local src="${LOCAL_REPO_DIR}/conf/${run_conf}.conf.yaml"
+  [[ -f "$src" ]] || {
+    echo "ERROR: 缺少 ${src}" >&2
+    exit 1
+  }
+  echo ">>> [本机] 上传 ${run_conf}.conf.yaml → ${APP_DIR}/conf/"
+  run_ssh "mkdir -p '${APP_DIR}/conf'"
+  local b64
+  b64=$(base64 <"$src" | tr -d '\n')
+  if [[ ${#b64} -gt 500000 ]]; then
+    echo "ERROR: conf 文件过大" >&2
+    exit 1
+  fi
+  run_ssh "echo '${b64}' | base64 -d > '${APP_DIR}/conf/${run_conf}.conf.yaml'"
+}
+
 deploy_sync_local_conf() {
   local run_conf="${1:-}"
   [[ "$run_conf" == "local" ]] || return 0
@@ -191,6 +216,77 @@ deploy_sync_local_conf() {
     exit 1
   fi
   run_ssh "echo '${b64}' | base64 -d > '${APP_DIR}/conf/local.conf.yaml'"
+}
+
+deploy_rsync_app() {
+  echo ">>> [本机] 打包上传 → ${SSH_TARGET}:${APP_DIR}/"
+  run_ssh "mkdir -p '${APP_DIR}'"
+  local tgz
+  tgz="$(mktemp /tmp/fizzpay-deploy.XXXXXX).tgz"
+  trap 'rm -f "$tgz"' RETURN
+  # 避免 macOS xattr 打进包；远端 GNU tar 解压更干净
+  COPYFILE_DISABLE=1 tar -czf "$tgz" \
+    --exclude '.git' \
+    --exclude 'node_modules' \
+    --exclude 'front/web-pc/vendor' \
+    --exclude 'front/web-pc/runtime/cache' \
+    --exclude 'front/web-pc/runtime/log' \
+    --exclude 'front/web-pc/runtime/team' \
+    --exclude 'deploy/.deploy.env' \
+    --exclude '.cursor' \
+    --exclude 'docs' \
+    --exclude 'agent-tools' \
+    --exclude 'agent-transcripts' \
+    --exclude '*.pdf' \
+    -C "${LOCAL_REPO_DIR}" .
+  local remote_tgz="/tmp/fizzpay-deploy.tgz"
+  local tgz_size
+  tgz_size=$(stat -f%z "$tgz" 2>/dev/null || stat -c%s "$tgz")
+  gzip -t "$tgz" || {
+    echo "ERROR: 本机打包损坏，请重试" >&2
+    return 1
+  }
+  local extract_body
+  extract_body=$(cat <<EXTRACT
+set -euo pipefail
+remote_tgz='${remote_tgz}'
+tgz_size='${tgz_size}'
+app_dir='${APP_DIR}'
+sz=\$(stat -c%s "\$remote_tgz" 2>/dev/null || wc -c <"\$remote_tgz")
+if [[ "\$sz" != "\$tgz_size" ]]; then
+  echo "ERROR: 上传大小不匹配 local=\$tgz_size remote=\$sz" >&2
+  exit 1
+fi
+gzip -t "\$remote_tgz" || { echo "ERROR: 远端包损坏" >&2; exit 1; }
+mkdir -p "\$app_dir"
+tar xzf "\$remote_tgz" -C "\$app_dir"
+rm -f "\$remote_tgz"
+echo ">>> 代码已解压到 \$app_dir"
+EXTRACT
+)
+  if command -v sshpass >/dev/null 2>&1; then
+    sshpass -p "$SSH_PASS" scp "${SCP_OPTS[@]}" "$tgz" "${SSH_TARGET}:${remote_tgz}"
+    run_remote_bash "$extract_body"
+    return $?
+  fi
+  if command -v expect >/dev/null 2>&1; then
+    expect <<EOF
+set timeout 7200
+log_user 1
+spawn scp -o StrictHostKeyChecking=accept-new -o PreferredAuthentications=password -o PubkeyAuthentication=no -P ${SSH_PORT} {$tgz} ${SSH_TARGET}:${remote_tgz}
+expect {
+  -re "(?i)password:" { send "${SSH_PASS}\r"; exp_continue }
+  eof
+}
+set scp_wait [wait]
+set scp_ec [lindex \$scp_wait 3]
+if {\$scp_ec ne "" && \$scp_ec != 0} { exit \$scp_ec }
+EOF
+    run_remote_bash "$extract_body"
+    return $?
+  fi
+  echo "ERROR: 需要 sshpass 或 expect" >&2
+  return 1
 }
 
 local_git_sync() {

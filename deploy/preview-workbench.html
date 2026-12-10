@@ -1,0 +1,1074 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>系统发生错误</title>
+    <meta name="robots" content="noindex,nofollow" />
+    <style>
+        /* Base */
+        body {
+            color: #333;
+            font: 16px Verdana, "Helvetica Neue", helvetica, Arial, 'Microsoft YaHei', sans-serif;
+            margin: 0;
+            padding: 0 20px 20px;
+        }
+        h1{
+            margin: 10px 0 0;
+            font-size: 28px;
+            font-weight: 500;
+            line-height: 32px;
+        }
+        h2{
+            color: #4288ce;
+            font-weight: 400;
+            padding: 6px 0;
+            margin: 6px 0 0;
+            font-size: 18px;
+            border-bottom: 1px solid #eee;
+        }
+        h3{
+            margin: 12px;
+            font-size: 16px;
+            font-weight: bold;
+        }
+        abbr{
+            cursor: help;
+            text-decoration: underline;
+            text-decoration-style: dotted;
+        }
+        a{
+            color: #868686;
+            cursor: pointer;
+        }
+        a:hover{
+            text-decoration: underline;
+        }
+        .line-error{
+            background: #f8cbcb;
+        }
+        .echo table {
+            width: 100%;
+        }
+        .echo pre {
+            padding: 16px;
+            overflow: auto;
+            font-size: 85%;
+            line-height: 1.45;
+            background-color: #f7f7f7;
+            border: 0;
+            border-radius: 3px;
+            font-family: Consolas, "Liberation Mono", Menlo, Courier, monospace;
+        }
+        .echo pre > pre {
+            padding: 0;
+            margin: 0;
+        }
+        /* Exception Info */
+        .exception {
+            margin-top: 20px;
+        }
+        .exception .message{
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-bottom: 0 none;
+            line-height: 18px;
+            font-size:16px;
+            border-top-left-radius: 4px;
+            border-top-right-radius: 4px;
+            font-family: Consolas,"Liberation Mono",Courier,Verdana,"微软雅黑",serif;
+        }
+        .exception .code{
+            float: left;
+            text-align: center;
+            color: #fff;
+            margin-right: 12px;
+            padding: 16px;
+            border-radius: 4px;
+            background: #999;
+        }
+        .exception .source-code{
+            padding: 6px;
+            border: 1px solid #ddd;
+
+            background: #f9f9f9;
+            overflow-x: auto;
+
+        }
+        .exception .source-code pre{
+            margin: 0;
+        }
+        .exception .source-code pre ol{
+            margin: 0;
+            color: #4288ce;
+            display: inline-block;
+            min-width: 100%;
+            box-sizing: border-box;
+            font-size:14px;
+            font-family: "Century Gothic",Consolas,"Liberation Mono",Courier,Verdana,serif;
+            padding-left: 40px;
+        }
+        .exception .source-code pre li{
+            border-left: 1px solid #ddd;
+            height: 18px;
+            line-height: 18px;
+        }
+        .exception .source-code pre code{
+            color: #333;
+            height: 100%;
+            display: inline-block;
+            border-left: 1px solid #fff;
+            font-size:14px;
+            font-family: Consolas,"Liberation Mono",Courier,Verdana,"微软雅黑",serif;
+        }
+        .exception .trace{
+            padding: 6px;
+            border: 1px solid #ddd;
+            border-top: 0 none;
+            line-height: 16px;
+            font-size:14px;
+            font-family: Consolas,"Liberation Mono",Courier,Verdana,"微软雅黑",serif;
+        }
+        .exception .trace h2:hover {
+            text-decoration: underline;
+            cursor: pointer;
+        }
+        .exception .trace ol{
+            margin: 12px;
+        }
+        .exception .trace ol li{
+            padding: 2px 4px;
+        }
+        .exception div:last-child{
+            border-bottom-left-radius: 4px;
+            border-bottom-right-radius: 4px;
+        }
+
+        /* Exception Variables */
+        .exception-var table{
+            width: 100%;
+            margin: 12px 0;
+            box-sizing: border-box;
+            table-layout:fixed;
+            word-wrap:break-word;
+        }
+        .exception-var table caption{
+            text-align: left;
+            font-size: 16px;
+            font-weight: bold;
+            padding: 6px 0;
+        }
+        .exception-var table caption small{
+            font-weight: 300;
+            display: inline-block;
+            margin-left: 10px;
+            color: #ccc;
+        }
+        .exception-var table tbody{
+            font-size: 13px;
+            font-family: Consolas, "Liberation Mono", Courier, "微软雅黑",serif;
+        }
+        .exception-var table td{
+            padding: 0 6px;
+            vertical-align: top;
+            word-break: break-all;
+        }
+        .exception-var table td:first-child{
+            width: 28%;
+            font-weight: bold;
+            white-space: nowrap;
+        }
+        .exception-var table td pre{
+            margin: 0;
+        }
+
+        /* Copyright Info */
+        .copyright{
+            margin-top: 24px;
+            padding: 12px 0;
+            border-top: 1px solid #eee;
+        }
+
+        /* SPAN elements with the classes below are added by prettyprint. */
+        pre.prettyprint .pln { color: #000 }  /* plain text */
+        pre.prettyprint .str { color: #080 }  /* string content */
+        pre.prettyprint .kwd { color: #008 }  /* a keyword */
+        pre.prettyprint .com { color: #800 }  /* a comment */
+        pre.prettyprint .typ { color: #606 }  /* a type name */
+        pre.prettyprint .lit { color: #066 }  /* a literal value */
+        /* punctuation, lisp open bracket, lisp close bracket */
+        pre.prettyprint .pun, pre.prettyprint .opn, pre.prettyprint .clo { color: #660 }
+        pre.prettyprint .tag { color: #008 }  /* a markup tag name */
+        pre.prettyprint .atn { color: #606 }  /* a markup attribute name */
+        pre.prettyprint .atv { color: #080 }  /* a markup attribute value */
+        pre.prettyprint .dec, pre.prettyprint .var { color: #606 }  /* a declaration; a variable name */
+        pre.prettyprint .fun { color: red }  /* a function name */
+    </style>
+</head>
+<body>
+                <div class="exception">
+        <div class="message">
+            <div class="info">
+                <div>
+                    <h2>#0 [0]<abbr title="think\exception\HttpException">HttpException</abbr> in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/framework/src/think/route/dispatch/Controller.php line 108">Controller.php line 108</a></h2>
+                </div>
+                <div><h1>controller not exists:app\preview-ops-workbench\controller\Fizzpayadmin</h1></div>
+            </div>
+        </div>
+                            <div class="source-code">
+                    <pre class="prettyprint lang-php"><ol start="99"><li class="line-0-99"><code>                }
+</code></li><li class="line-0-100"><code>                // 检查分组绑定
+</code></li><li class="line-0-101"><code>                $prefix = $this-&gt;rule-&gt;getOption(&#039;prefix&#039;);
+</code></li><li class="line-0-102"><code>                if (!str_starts_with($route, $prefix)) {
+</code></li><li class="line-0-103"><code>                    $route = $prefix . $route;
+</code></li><li class="line-0-104"><code>                }
+</code></li><li class="line-0-105"><code>                $this-&gt;parseDispatch($route);
+</code></li><li class="line-0-106"><code>                $instance = $this-&gt;controller($this-&gt;controller);
+</code></li><li class="line-0-107"><code>            } else {
+</code></li><li class="line-0-108 line-error"><code>                throw new HttpException(404, &#039;controller not exists:&#039; . $e-&gt;getClass());
+</code></li><li class="line-0-109"><code>            }
+</code></li><li class="line-0-110"><code>        }
+</code></li><li class="line-0-111"><code>
+</code></li><li class="line-0-112"><code>        return $this-&gt;responseWithMiddlewarePipeline($instance, $this-&gt;actionName);
+</code></li><li class="line-0-113"><code>    }
+</code></li><li class="line-0-114"><code>
+</code></li><li class="line-0-115"><code>    /**
+</code></li><li class="line-0-116"><code>     * 实例化访问控制器
+</code></li><li class="line-0-117"><code>     * @access public
+</code></li></ol></pre>
+                </div>
+                    <div class="trace">
+            <h2 data-expand="1">Call Stack</h2>
+            <ol>
+                <li>in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/framework/src/think/route/dispatch/Controller.php line 108">Controller.php line 108</a></li>
+                                    <li>
+                        at <abbr title="think\route\dispatch\Controller">Controller</abbr>->exec() in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/framework/src/think/route/Dispatch.php line 60">Dispatch.php line 60</a>                    </li>
+                                    <li>
+                        at <abbr title="think\route\Dispatch">Dispatch</abbr>->run() in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/framework/src/think/Route.php line 717">Route.php line 717</a>                    </li>
+                                    <li>
+                        at <abbr title="think\Route">Route</abbr>->{closure:think\Route::dispatch():716}(<em>object</em>(<abbr title="think\Request">Request</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/framework/src/think/Pipeline.php line 59">Pipeline.php line 59</a>                    </li>
+                                    <li>
+                        at <abbr title="think\Pipeline">Pipeline</abbr>->{closure:think\Pipeline::then():57}(<em>object</em>(<abbr title="think\Request">Request</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/app/fizzpayadmin/middleware/OperationsScope.php line 32">OperationsScope.php line 32</a>                    </li>
+                                    <li>
+                        at <abbr title="app\fizzpayadmin\middleware\OperationsScope">OperationsScope</abbr>->handle(<em>object</em>(<abbr title="think\Request">Request</abbr>), <em>object</em>(<abbr title="Closure">Closure</abbr>))                    </li>
+                                    <li>
+                        at call_user_func([<em>object</em>(<abbr title="app\fizzpayadmin\middleware\OperationsScope">OperationsScope</abbr>), 'handle'], <em>object</em>(<abbr title="think\Request">Request</abbr>), <em>object</em>(<abbr title="Closure">Closure</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/framework/src/think/Middleware.php line 134">Middleware.php line 134</a>                    </li>
+                                    <li>
+                        at <abbr title="think\Middleware">Middleware</abbr>->{closure:{closure:think\Middleware::pipeline():128}:129}(<em>object</em>(<abbr title="think\Request">Request</abbr>), <em>object</em>(<abbr title="Closure">Closure</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/framework/src/think/Pipeline.php line 85">Pipeline.php line 85</a>                    </li>
+                                    <li>
+                        at <abbr title="think\Pipeline">Pipeline</abbr>->{closure:{closure:think\Pipeline::carry():82}:83}(<em>object</em>(<abbr title="think\Request">Request</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/app/fizzpay/middleware/RbacLoginRoute.php line 26">RbacLoginRoute.php line 26</a>                    </li>
+                                    <li>
+                        at <abbr title="app\fizzpay\middleware\RbacLoginRoute">RbacLoginRoute</abbr>->handle(<em>object</em>(<abbr title="think\Request">Request</abbr>), <em>object</em>(<abbr title="Closure">Closure</abbr>))                    </li>
+                                    <li>
+                        at call_user_func([<em>object</em>(<abbr title="app\fizzpay\middleware\RbacLoginRoute">RbacLoginRoute</abbr>), 'handle'], <em>object</em>(<abbr title="think\Request">Request</abbr>), <em>object</em>(<abbr title="Closure">Closure</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/framework/src/think/Middleware.php line 134">Middleware.php line 134</a>                    </li>
+                                    <li>
+                        at <abbr title="think\Middleware">Middleware</abbr>->{closure:{closure:think\Middleware::pipeline():128}:129}(<em>object</em>(<abbr title="think\Request">Request</abbr>), <em>object</em>(<abbr title="Closure">Closure</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/framework/src/think/Pipeline.php line 85">Pipeline.php line 85</a>                    </li>
+                                    <li>
+                        at <abbr title="think\Pipeline">Pipeline</abbr>->{closure:{closure:think\Pipeline::carry():82}:83}(<em>object</em>(<abbr title="think\Request">Request</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/framework/src/think/Pipeline.php line 66">Pipeline.php line 66</a>                    </li>
+                                    <li>
+                        at <abbr title="think\Pipeline">Pipeline</abbr>->then(<em>object</em>(<abbr title="Closure">Closure</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/framework/src/think/Route.php line 716">Route.php line 716</a>                    </li>
+                                    <li>
+                        at <abbr title="think\Route">Route</abbr>->dispatch(<em>object</em>(<abbr title="think\Request">Request</abbr>), <em>object</em>(<abbr title="Closure">Closure</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/framework/src/think/Http.php line 208">Http.php line 208</a>                    </li>
+                                    <li>
+                        at <abbr title="think\Http">Http</abbr>->dispatchToRoute(<em>object</em>(<abbr title="think\Request">Request</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/framework/src/think/Http.php line 198">Http.php line 198</a>                    </li>
+                                    <li>
+                        at <abbr title="think\Http">Http</abbr>->{closure:think\Http::runWithRequest():197}(<em>object</em>(<abbr title="think\Request">Request</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/framework/src/think/Pipeline.php line 59">Pipeline.php line 59</a>                    </li>
+                                    <li>
+                        at <abbr title="think\Pipeline">Pipeline</abbr>->{closure:think\Pipeline::then():57}(<em>object</em>(<abbr title="think\Request">Request</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/extend/think-admin-support-middleware/MultAccess.php line 76">MultAccess.php line 76</a>                    </li>
+                                    <li>
+                        at <abbr title="think\admin\support\middleware\MultAccess">MultAccess</abbr>->handle(<em>object</em>(<abbr title="think\Request">Request</abbr>), <em>object</em>(<abbr title="Closure">Closure</abbr>))                    </li>
+                                    <li>
+                        at call_user_func([<em>object</em>(<abbr title="think\admin\support\middleware\MultAccess">MultAccess</abbr>), 'handle'], <em>object</em>(<abbr title="think\Request">Request</abbr>), <em>object</em>(<abbr title="Closure">Closure</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/framework/src/think/Middleware.php line 134">Middleware.php line 134</a>                    </li>
+                                    <li>
+                        at <abbr title="think\Middleware">Middleware</abbr>->{closure:{closure:think\Middleware::pipeline():128}:129}(<em>object</em>(<abbr title="think\Request">Request</abbr>), <em>object</em>(<abbr title="Closure">Closure</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/framework/src/think/Pipeline.php line 85">Pipeline.php line 85</a>                    </li>
+                                    <li>
+                        at <abbr title="think\Pipeline">Pipeline</abbr>->{closure:{closure:think\Pipeline::carry():82}:83}(<em>object</em>(<abbr title="think\Request">Request</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/think-multi-app/src/MultiApp.php line 51">MultiApp.php line 51</a>                    </li>
+                                    <li>
+                        at <abbr title="think\app\MultiApp">MultiApp</abbr>->{closure:think\app\MultiApp::handle():50}(<em>object</em>(<abbr title="think\Request">Request</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/framework/src/think/Pipeline.php line 59">Pipeline.php line 59</a>                    </li>
+                                    <li>
+                        at <abbr title="think\Pipeline">Pipeline</abbr>->{closure:think\Pipeline::then():57}(<em>object</em>(<abbr title="think\Request">Request</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/framework/src/think/Pipeline.php line 66">Pipeline.php line 66</a>                    </li>
+                                    <li>
+                        at <abbr title="think\Pipeline">Pipeline</abbr>->then(<em>object</em>(<abbr title="Closure">Closure</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/think-multi-app/src/MultiApp.php line 50">MultiApp.php line 50</a>                    </li>
+                                    <li>
+                        at <abbr title="think\app\MultiApp">MultiApp</abbr>->handle(<em>object</em>(<abbr title="think\Request">Request</abbr>), <em>object</em>(<abbr title="Closure">Closure</abbr>))                    </li>
+                                    <li>
+                        at call_user_func([<em>object</em>(<abbr title="think\app\MultiApp">MultiApp</abbr>), 'handle'], <em>object</em>(<abbr title="think\Request">Request</abbr>), <em>object</em>(<abbr title="Closure">Closure</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/framework/src/think/Middleware.php line 134">Middleware.php line 134</a>                    </li>
+                                    <li>
+                        at <abbr title="think\Middleware">Middleware</abbr>->{closure:{closure:think\Middleware::pipeline():128}:129}(<em>object</em>(<abbr title="think\Request">Request</abbr>), <em>object</em>(<abbr title="Closure">Closure</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/framework/src/think/Pipeline.php line 85">Pipeline.php line 85</a>                    </li>
+                                    <li>
+                        at <abbr title="think\Pipeline">Pipeline</abbr>->{closure:{closure:think\Pipeline::carry():82}:83}(<em>object</em>(<abbr title="think\Request">Request</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/framework/src/think/Pipeline.php line 66">Pipeline.php line 66</a>                    </li>
+                                    <li>
+                        at <abbr title="think\Pipeline">Pipeline</abbr>->then(<em>object</em>(<abbr title="Closure">Closure</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/framework/src/think/Http.php line 197">Http.php line 197</a>                    </li>
+                                    <li>
+                        at <abbr title="think\Http">Http</abbr>->runWithRequest(<em>object</em>(<abbr title="think\Request">Request</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/topthink/framework/src/think/Http.php line 162">Http.php line 162</a>                    </li>
+                                    <li>
+                        at <abbr title="think\Http">Http</abbr>->run(<em>object</em>(<abbr title="think\Request">Request</abbr>)) in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/vendor/zoujingli/think-library/src/service/RuntimeService.php line 233">RuntimeService.php line 233</a>                    </li>
+                                    <li>
+                        at <abbr title="think\admin\service\RuntimeService">RuntimeService</abbr>::doWebsiteInit() in <a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/public/index.php line 26">index.php line 26</a>                    </li>
+                                    <li>
+                        at require('<a class="toggle" title="/Users/qing/go/src/Fizzpay/front/web-pc/public/index.php">/Users/qing/go/src/F...</a>') in <a class="toggle" title="/Users/qing/go/src/Fizzpay/deploy/scripts/preview-ops-workbench.php line 25">preview-ops-workbench.php line 25</a>                    </li>
+                            </ol>
+        </div>
+    </div>
+                
+    
+        <div class="exception-var">
+        <h2>Environment Variables</h2>
+                <table>
+                        <caption>GET Data</caption>
+            <tbody>
+                                <tr>
+                    <td>panel</td>
+                    <td>1</td>
+                </tr>
+                            </tbody>
+                    </table>
+                <table>
+                        <caption>POST Data<small>empty</small></caption>
+                    </table>
+                <table>
+                        <caption>Files<small>empty</small></caption>
+                    </table>
+                <table>
+                        <caption>Cookies<small>empty</small></caption>
+                    </table>
+                <table>
+                        <caption>Session<small>empty</small></caption>
+                    </table>
+                <table>
+                        <caption>Server/Request Data</caption>
+            <tbody>
+                                <tr>
+                    <td>_ZO_DOCTOR</td>
+                    <td>0</td>
+                </tr>
+                                <tr>
+                    <td>NVM_INC</td>
+                    <td>/Users/qing/.nvm/versions/node/v20.18.0/include/node</td>
+                </tr>
+                                <tr>
+                    <td>GOMODCACHE</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/go-mod</td>
+                </tr>
+                                <tr>
+                    <td>CURSOR_REQUEST_ID</td>
+                    <td>46fb2b60-5fbd-4e1c-9857-02120e023253</td>
+                </tr>
+                                <tr>
+                    <td>PUPPETEER_CACHE_DIR</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/puppeteer</td>
+                </tr>
+                                <tr>
+                    <td>rvm_bin_path</td>
+                    <td>/Users/qing/.rvm/bin</td>
+                </tr>
+                                <tr>
+                    <td>VSCODE_CRASH_REPORTER_PROCESS_TYPE</td>
+                    <td>extensionHost</td>
+                </tr>
+                                <tr>
+                    <td>socks5_proxy</td>
+                    <td>socks5://127.0.0.1:50250</td>
+                </tr>
+                                <tr>
+                    <td>SOCKS5_PROXY</td>
+                    <td>socks5://127.0.0.1:50250</td>
+                </tr>
+                                <tr>
+                    <td>NVM_CD_FLAGS</td>
+                    <td>-q</td>
+                </tr>
+                                <tr>
+                    <td>ANDROID_HOME</td>
+                    <td>/Users/qing/Library/Android/sdk</td>
+                </tr>
+                                <tr>
+                    <td>TERM</td>
+                    <td>dumb</td>
+                </tr>
+                                <tr>
+                    <td>SHELL</td>
+                    <td>/bin/zsh</td>
+                </tr>
+                                <tr>
+                    <td>VSCODE_PROCESS_TITLE</td>
+                    <td>extension-host (agent-exec) Fizzpay [3-88]</td>
+                </tr>
+                                <tr>
+                    <td>HOMEBREW_BOTTLE_DOMAIN</td>
+                    <td>https://mirrors.aliyun.com/homebrew/homebrew-bottles</td>
+                </tr>
+                                <tr>
+                    <td>HOMEBREW_API_DOMAIN</td>
+                    <td>https://mirrors.aliyun.com/homebrew/homebrew-bottles/api</td>
+                </tr>
+                                <tr>
+                    <td>TMPDIR</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/</td>
+                </tr>
+                                <tr>
+                    <td>HOMEBREW_REPOSITORY</td>
+                    <td>/opt/homebrew</td>
+                </tr>
+                                <tr>
+                    <td>GOBIN</td>
+                    <td>/Users/qing/go/bin</td>
+                </tr>
+                                <tr>
+                    <td>GIT_CONFIG_VALUE_0</td>
+                    <td>false</td>
+                </tr>
+                                <tr>
+                    <td>FPATH</td>
+                    <td>/opt/homebrew/share/zsh/site-functions:/opt/homebrew/share/zsh/site-functions:/usr/local/share/zsh/site-functions:/usr/share/zsh/site-functions:/usr/share/zsh/5.9/functions</td>
+                </tr>
+                                <tr>
+                    <td>CURSOR_WORKSPACE_LABEL</td>
+                    <td>Fizzpay</td>
+                </tr>
+                                <tr>
+                    <td>PIP_CACHE_DIR</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/pip</td>
+                </tr>
+                                <tr>
+                    <td>OLDPWD</td>
+                    <td>/Users/qing/go/src/Fizzpay/front/web-pc/public</td>
+                </tr>
+                                <tr>
+                    <td>MallocNanoZone</td>
+                    <td>0</td>
+                </tr>
+                                <tr>
+                    <td>NO_COLOR</td>
+                    <td>1</td>
+                </tr>
+                                <tr>
+                    <td>GOPRIVATE</td>
+                    <td>dederi-gitlab.dederi.org,github.com/gph-tech,github.com/Bitcoin-AI-Fund</td>
+                </tr>
+                                <tr>
+                    <td>CURSOR_LAYOUT</td>
+                    <td>unifiedAgent</td>
+                </tr>
+                                <tr>
+                    <td>NO_PROXY</td>
+                    <td>127.0.0.1,::1,localhost</td>
+                </tr>
+                                <tr>
+                    <td>CURSOR_CONVERSATION_ID</td>
+                    <td>eda1f8b9-e9f7-487c-9c0e-028dda5fd7b3</td>
+                </tr>
+                                <tr>
+                    <td>rvm_stored_umask</td>
+                    <td>022</td>
+                </tr>
+                                <tr>
+                    <td>http_proxy</td>
+                    <td>http://127.0.0.1:50251</td>
+                </tr>
+                                <tr>
+                    <td>USER</td>
+                    <td>qing</td>
+                </tr>
+                                <tr>
+                    <td>NX_CACHE_DIRECTORY</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/nx</td>
+                </tr>
+                                <tr>
+                    <td>NVM_DIR</td>
+                    <td>/Users/qing/.nvm</td>
+                </tr>
+                                <tr>
+                    <td>CYPRESS_CACHE_FOLDER</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/cypress</td>
+                </tr>
+                                <tr>
+                    <td>COMMAND_MODE</td>
+                    <td>unix2003</td>
+                </tr>
+                                <tr>
+                    <td>CCACHE_DIR</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/ccache</td>
+                </tr>
+                                <tr>
+                    <td>YARN_CACHE_FOLDER</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/yarn</td>
+                </tr>
+                                <tr>
+                    <td>rvm_path</td>
+                    <td>/Users/qing/.rvm</td>
+                </tr>
+                                <tr>
+                    <td>SSH_AUTH_SOCK</td>
+                    <td>/private/tmp/com.apple.launchd.hQAcqkdiTv/Listeners</td>
+                </tr>
+                                <tr>
+                    <td>__CF_USER_TEXT_ENCODING</td>
+                    <td>0x1F5:0x19:0x34</td>
+                </tr>
+                                <tr>
+                    <td>HOMEBREW_PIP_INDEX_URL</td>
+                    <td>http://mirrors.aliyun.com/pypi/simple</td>
+                </tr>
+                                <tr>
+                    <td>BUN_INSTALL_CACHE_DIR</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/bun</td>
+                </tr>
+                                <tr>
+                    <td>__CURSOR_SANDBOX_OWNED_ENV</td>
+                    <td>TMPDIR TMP TEMP TMPPREFIX NODE_COMPILE_CACHE NODE_DISABLE_COMPILE_CACHE</td>
+                </tr>
+                                <tr>
+                    <td>HOMEBREW_CACHE</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/homebrew</td>
+                </tr>
+                                <tr>
+                    <td>rvm_prefix</td>
+                    <td>/Users/qing</td>
+                </tr>
+                                <tr>
+                    <td>all_proxy</td>
+                    <td>http://127.0.0.1:50251</td>
+                </tr>
+                                <tr>
+                    <td>NODE_DISABLE_COMPILE_CACHE</td>
+                    <td>1</td>
+                </tr>
+                                <tr>
+                    <td>ALL_PROXY</td>
+                    <td>http://127.0.0.1:50251</td>
+                </tr>
+                                <tr>
+                    <td>npm_config_devdir</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/node-gyp</td>
+                </tr>
+                                <tr>
+                    <td>PATH</td>
+                    <td>/opt/homebrew/bin:/opt/homebrew/sbin:/Users/qing/.pyenv/shims:/Users/qing/.pyenv/bin:/opt/homebrew/opt/qt@6/bin:/Users/qing/.nvm/versions/node/v20.18.0/bin:/Users/qing/.pyenv/bin:/Users/qing/.rbenv/shims:/Users/qing/.nvm/versions/node/v20.18.0/bin:/Users/qing/flutter/flutter/bin:/Users/qing/go/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/System/Cryptexes/App/usr/bin:/usr/bin:/bin:/usr/sbin:/sbin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin:/Library/Apple/usr/bin:/usr/local/corplink/mdm/opt/corplink-mdm/bin:/Applications/nmap.app/Contents/Resources/bin:/Applications/ncat.app/Contents/Resources/bin:/Applications/nping.app/Contents/Resources/bin:/Applications/zenmap.app/Contents/Resources/bin:/Applications/Grok Build.app/Contents/Resources/app/node_modules/@cursor/ripgrep-darwin-arm64/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/Users/qing/.pyenv/bin:/opt/homebrew/opt/qt@6/bin:/Users/qing/.rbenv/shims:/Users/qing/.nvm/versions/node/v20.18.0/bin:/Users/qing/flutter/flutter/bin:/Users/qing/go/bin:/Users/qing/flutter/bin:/Users/qing/Library/Android/sdk/emulator:/Users/qing/Library/Android/sdk/tools:/Users/qing/Library/Android/sdk/tools/bin:/Users/qing/Library/Android/sdk/platform-tools:/Users/qing/.rvm/bin:/Users/qing/flutter/bin:/Users/qing/Library/Android/sdk/emulator:/Users/qing/Library/Android/sdk/tools:/Users/qing/Library/Android/sdk/tools/bin:/Users/qing/Library/Android/sdk/platform-tools:/Users/qing/.rvm/bin:/Users/qing/go/bin</td>
+                </tr>
+                                <tr>
+                    <td>CURSOR_SANDBOX</td>
+                    <td>seatbelt</td>
+                </tr>
+                                <tr>
+                    <td>rvm_loaded_flag</td>
+                    <td>1</td>
+                </tr>
+                                <tr>
+                    <td>__CFBundleIdentifier</td>
+                    <td>com.todesktop.230313mzl4w4u92</td>
+                </tr>
+                                <tr>
+                    <td>GIT_CONFIG_KEY_0</td>
+                    <td>core.quotePath</td>
+                </tr>
+                                <tr>
+                    <td>PWD</td>
+                    <td>/Users/qing/go/src/Fizzpay</td>
+                </tr>
+                                <tr>
+                    <td>CP_HOME_DIR</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/cocoapods</td>
+                </tr>
+                                <tr>
+                    <td>socks_proxy</td>
+                    <td>socks5://127.0.0.1:50250</td>
+                </tr>
+                                <tr>
+                    <td>VSCODE_HANDLES_UNCAUGHT_ERRORS</td>
+                    <td>true</td>
+                </tr>
+                                <tr>
+                    <td>SOCKS_PROXY</td>
+                    <td>socks5://127.0.0.1:50250</td>
+                </tr>
+                                <tr>
+                    <td>VSCODE_ESM_ENTRYPOINT</td>
+                    <td>vs/workbench/api/node/extensionHostProcess</td>
+                </tr>
+                                <tr>
+                    <td>CURSOR_AGENT</td>
+                    <td>1</td>
+                </tr>
+                                <tr>
+                    <td>CONDA_PKGS_DIRS</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/conda</td>
+                </tr>
+                                <tr>
+                    <td>GIT_CONFIG_COUNT</td>
+                    <td>1</td>
+                </tr>
+                                <tr>
+                    <td>GIT_HTTP_PROXY</td>
+                    <td>http://127.0.0.1:50251</td>
+                </tr>
+                                <tr>
+                    <td>XPC_FLAGS</td>
+                    <td>0x0</td>
+                </tr>
+                                <tr>
+                    <td>PLAYWRIGHT_BROWSERS_PATH</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/playwright</td>
+                </tr>
+                                <tr>
+                    <td>CURSOR_EXTENSION_HOST_ROLE</td>
+                    <td>agent-exec</td>
+                </tr>
+                                <tr>
+                    <td>MACH_PORT_RENDEZVOUS_PEER_VALDATION</td>
+                    <td>1</td>
+                </tr>
+                                <tr>
+                    <td>FORCE_COLOR</td>
+                    <td>0</td>
+                </tr>
+                                <tr>
+                    <td>https_proxy</td>
+                    <td>http://127.0.0.1:50251</td>
+                </tr>
+                                <tr>
+                    <td>RBENV_SHELL</td>
+                    <td>zsh</td>
+                </tr>
+                                <tr>
+                    <td>HTTPS_PROXY</td>
+                    <td>http://127.0.0.1:50251</td>
+                </tr>
+                                <tr>
+                    <td>GEM_SPEC_CACHE</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/gem-specs</td>
+                </tr>
+                                <tr>
+                    <td>XPC_SERVICE_NAME</td>
+                    <td>0</td>
+                </tr>
+                                <tr>
+                    <td>rvm_version</td>
+                    <td>1.29.12 (latest)</td>
+                </tr>
+                                <tr>
+                    <td>SHLVL</td>
+                    <td>1</td>
+                </tr>
+                                <tr>
+                    <td>PYENV_SHELL</td>
+                    <td>zsh</td>
+                </tr>
+                                <tr>
+                    <td>HOME</td>
+                    <td>/Users/qing</td>
+                </tr>
+                                <tr>
+                    <td>GRADLE_USER_HOME</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/gradle</td>
+                </tr>
+                                <tr>
+                    <td>CURSOR_ORIG_UID</td>
+                    <td>501</td>
+                </tr>
+                                <tr>
+                    <td>VSCODE_NLS_CONFIG</td>
+                    <td>{&quot;userLocale&quot;:&quot;zh-cn&quot;,&quot;osLocale&quot;:&quot;zh-cn&quot;,&quot;resolvedLanguage&quot;:&quot;zh-cn&quot;,&quot;defaultMessagesFile&quot;:&quot;/Applications/Grok Build.app/Contents/Resources/app/out/nls.messages.json&quot;,&quot;languagePack&quot;:{&quot;translationsConfigFile&quot;:&quot;/Users/qing/Library/Application Support/Cursor/clp/e7d4d303e9ed4ab773e32c40ea55151e.zh-cn/tcf.json&quot;,&quot;messagesFile&quot;:&quot;/Users/qing/Library/Application Support/Cursor/clp/e7d4d303e9ed4ab773e32c40ea55151e.zh-cn/2e11a4762cfadb754c867325465bb36973a214e0/nls.messages.json&quot;,&quot;corruptMarkerFile&quot;:&quot;/Users/qing/Library/Application Support/Cursor/clp/e7d4d303e9ed4ab773e32c40ea55151e.zh-cn/corrupted.info&quot;},&quot;locale&quot;:&quot;zh-cn&quot;,&quot;availableLanguages&quot;:{&quot;*&quot;:&quot;zh-cn&quot;},&quot;_languagePackId&quot;:&quot;e7d4d303e9ed4ab773e32c40ea55151e.zh-cn&quot;,&quot;_languagePackSupport&quot;:true,&quot;_translationsConfigFile&quot;:&quot;/Users/qing/Library/Application Support/Cursor/clp/e7d4d303e9ed4ab773e32c40ea55151e.zh-cn/tcf.json&quot;,&quot;_cacheRoot&quot;:&quot;/Users/qing/Library/Application Support/Cursor/clp/e7d4d303e9ed4ab773e32c40ea55151e.zh-cn&quot;,&quot;_resolvedLanguagePackCoreLocation&quot;:&quot;/Users/qing/Library/Application Support/Cursor/clp/e7d4d303e9ed4ab773e32c40ea55151e.zh-cn/2e11a4762cfadb754c867325465bb36973a214e0&quot;,&quot;_corruptedFile&quot;:&quot;/Users/qing/Library/Application Support/Cursor/clp/e7d4d303e9ed4ab773e32c40ea55151e.zh-cn/corrupted.info&quot;,&quot;userLocaleIsExplicit&quot;:true}</td>
+                </tr>
+                                <tr>
+                    <td>no_proxy</td>
+                    <td>127.0.0.1,::1,localhost</td>
+                </tr>
+                                <tr>
+                    <td>HOMEBREW_PREFIX</td>
+                    <td>/opt/homebrew</td>
+                </tr>
+                                <tr>
+                    <td>PNPM_STORE_PATH</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/pnpm-store</td>
+                </tr>
+                                <tr>
+                    <td>HTTP_PROXY</td>
+                    <td>http://127.0.0.1:50251</td>
+                </tr>
+                                <tr>
+                    <td>GONOPROXY</td>
+                    <td>dederi-gitlab.dederi.org,github.com/gph-tech,github.com/Bitcoin-AI-Fund</td>
+                </tr>
+                                <tr>
+                    <td>GIT_SSH_COMMAND</td>
+                    <td>CURSOR_SANDBOX_GIT_SSH_COMMAND=1 &#039;/Applications/Grok Build.app/Contents/Resources/app/resources/helpers/cursorsandbox&#039; git-ssh-dial 50250 ef1049d5a6c65dfe4961f967e959e915</td>
+                </tr>
+                                <tr>
+                    <td>TURBO_CACHE_DIR</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/turbo</td>
+                </tr>
+                                <tr>
+                    <td>NUGET_PACKAGES</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/nuget</td>
+                </tr>
+                                <tr>
+                    <td>NPM_CONFIG_CACHE</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/npm</td>
+                </tr>
+                                <tr>
+                    <td>LOGNAME</td>
+                    <td>qing</td>
+                </tr>
+                                <tr>
+                    <td>GIT_HTTPS_PROXY</td>
+                    <td>http://127.0.0.1:50251</td>
+                </tr>
+                                <tr>
+                    <td>CURSOR_ORIG_GID</td>
+                    <td>20</td>
+                </tr>
+                                <tr>
+                    <td>GOCACHE</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/go-build</td>
+                </tr>
+                                <tr>
+                    <td>CURSOR_RIPGREP_PATH</td>
+                    <td>/Applications/Grok Build.app/Contents/Resources/app/node_modules/@cursor/ripgrep-darwin-arm64/bin/rg</td>
+                </tr>
+                                <tr>
+                    <td>VSCODE_IPC_HOOK</td>
+                    <td>/Users/qing/Library/Application Support/Cursor/3.33-main.sock</td>
+                </tr>
+                                <tr>
+                    <td>VSCODE_CODE_CACHE_PATH</td>
+                    <td>/Users/qing/Library/Application Support/Cursor/CachedData/2e11a4762cfadb754c867325465bb36973a214e0</td>
+                </tr>
+                                <tr>
+                    <td>NVM_BIN</td>
+                    <td>/Users/qing/.nvm/versions/node/v20.18.0/bin</td>
+                </tr>
+                                <tr>
+                    <td>VSCODE_PID</td>
+                    <td>42624</td>
+                </tr>
+                                <tr>
+                    <td>CARGO_TARGET_DIR</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/cargo-target</td>
+                </tr>
+                                <tr>
+                    <td>INFOPATH</td>
+                    <td>/opt/homebrew/share/info:/opt/homebrew/share/info:</td>
+                </tr>
+                                <tr>
+                    <td>HOMEBREW_CELLAR</td>
+                    <td>/opt/homebrew/Cellar</td>
+                </tr>
+                                <tr>
+                    <td>AGENT_TRANSCRIPTS</td>
+                    <td>/Users/qing/.cursor/projects/Users-qing-go-src-Fizzpay/agent-transcripts</td>
+                </tr>
+                                <tr>
+                    <td>POETRY_CACHE_DIR</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/poetry</td>
+                </tr>
+                                <tr>
+                    <td>GOINSECURE</td>
+                    <td>dederi-gitlab.dederi.org</td>
+                </tr>
+                                <tr>
+                    <td>COMPOSER_HOME</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/composer</td>
+                </tr>
+                                <tr>
+                    <td>VSCODE_CWD</td>
+                    <td>/</td>
+                </tr>
+                                <tr>
+                    <td>rvm_user_install_flag</td>
+                    <td>1</td>
+                </tr>
+                                <tr>
+                    <td>UV_CACHE_DIR</td>
+                    <td>/var/folders/5n/1by13ftd53j317h8n089zd480000gn/T/cursor-sandbox-cache/09910424914c4e30eea4e52057be15cb/uv</td>
+                </tr>
+                                <tr>
+                    <td>GONOSUMDB</td>
+                    <td>dederi-gitlab.dederi.org,github.com/gph-tech,github.com/Bitcoin-AI-Fund</td>
+                </tr>
+                                <tr>
+                    <td>__CURSOR_SANDBOX_ENV_RESTORE</td>
+                    <td>builtin export HTTP_PROXY=&#039;http://127.0.0.1:50251&#039;; builtin export HTTPS_PROXY=&#039;http://127.0.0.1:50251&#039;; builtin export http_proxy=&#039;http://127.0.0.1:50251&#039;; builtin export https_proxy=&#039;http://127.0.0.1:50251&#039;; builtin export GIT_HTTP_PROXY=&#039;http://127.0.0.1:50251&#039;; builtin export GIT_HTTPS_PROXY=&#039;http://127.0.0.1:50251&#039;; builtin export SOCKS_PROXY=&#039;socks5://127.0.0.1:50250&#039;; builtin export SOCKS5_PROXY=&#039;socks5://127.0.0.1:50250&#039;; builtin export socks_proxy=&#039;socks5://127.0.0.1:50250&#039;; builtin export socks5_proxy=&#039;socks5://127.0.0.1:50250&#039;; builtin export ALL_PROXY=&#039;http://127.0.0.1:50251&#039;; builtin export all_proxy=&#039;http://127.0.0.1:50251&#039;; builtin export NO_PROXY=&#039;127.0.0.1,::1,localhost&#039;; builtin export no_proxy=&#039;127.0.0.1,::1,localhost&#039;; builtin export GIT_SSH_COMMAND=&#039;CURSOR_SANDBOX_GIT_SSH_COMMAND=1 &#039;\&#039;&#039;/Applications/Grok Build.app/Contents/Resources/app/resources/helpers/cursorsandbox&#039;\&#039;&#039; git-ssh-dial 50250 ef1049d5a6c65dfe4961f967e959e915&#039;</td>
+                </tr>
+                                <tr>
+                    <td>rvm_alias_expanded</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_bin_flag</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_delete_flag</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_docs_type</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_file_name</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_gemstone_package_file</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_gemstone_url</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_hook</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_niceness</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_nightly_flag</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_only_path_flag</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_pretty_print_flag</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_quiet_flag</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_ruby_alias</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_ruby_bits</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_ruby_configure</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_ruby_file</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_ruby_global_gems_path</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_ruby_make</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_ruby_make_install</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_ruby_mode</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_ruby_string</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_ruby_url</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_script_name</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_sdk</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_silent_flag</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_sticky_flag</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_system_flag</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_use_flag</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>rvm_user_flag</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>_</td>
+                    <td>/opt/homebrew/bin/php</td>
+                </tr>
+                                <tr>
+                    <td>PHP_SELF</td>
+                    <td>deploy/scripts/preview-ops-workbench.php</td>
+                </tr>
+                                <tr>
+                    <td>SCRIPT_NAME</td>
+                    <td>deploy/scripts/preview-ops-workbench.php</td>
+                </tr>
+                                <tr>
+                    <td>SCRIPT_FILENAME</td>
+                    <td>deploy/scripts/preview-ops-workbench.php</td>
+                </tr>
+                                <tr>
+                    <td>PATH_TRANSLATED</td>
+                    <td>deploy/scripts/preview-ops-workbench.php</td>
+                </tr>
+                                <tr>
+                    <td>DOCUMENT_ROOT</td>
+                    <td></td>
+                </tr>
+                                <tr>
+                    <td>REQUEST_TIME_FLOAT</td>
+                    <td>1796654877.5111</td>
+                </tr>
+                                <tr>
+                    <td>REQUEST_TIME</td>
+                    <td>1796654877</td>
+                </tr>
+                                <tr>
+                    <td>argv</td>
+                    <td>[
+    &quot;deploy\/scripts\/preview-ops-workbench.php&quot;
+]</td>
+                </tr>
+                                <tr>
+                    <td>argc</td>
+                    <td>1</td>
+                </tr>
+                                <tr>
+                    <td>REQUEST_METHOD</td>
+                    <td>GET</td>
+                </tr>
+                                <tr>
+                    <td>HTTP_HOST</td>
+                    <td>216.236.43.172</td>
+                </tr>
+                                <tr>
+                    <td>REQUEST_URI</td>
+                    <td>/fizzpayadmin/index/index.html?panel=1</td>
+                </tr>
+                            </tbody>
+                    </table>
+            </div>
+    
+    <div class="copyright">
+        <a title="官方网站" href="http://www.thinkphp.cn">ThinkPHP</a> 
+        <span>V8.1.4</span> 
+        <span>{ 十年磨一剑-为API开发设计的高性能框架 }</span>
+        <span>- <a title="官方手册" href="https://doc.thinkphp.cn">官方手册</a></span>
+    </div>
+        <script>
+        function $(selector, node){
+            var elements;
+
+            node = node || document;
+            if(document.querySelectorAll){
+                elements = node.querySelectorAll(selector);
+            } else {
+                switch(selector.substr(0, 1)){
+                    case '#':
+                        elements = [node.getElementById(selector.substr(1))];
+                        break;
+                    case '.':
+                        if(document.getElementsByClassName){
+                            elements = node.getElementsByClassName(selector.substr(1));
+                        } else {
+                            elements = get_elements_by_class(selector.substr(1), node);
+                        }
+                        break;
+                    default:
+                        elements = node.getElementsByTagName();
+                }
+            }
+            return elements;
+
+            function get_elements_by_class(search_class, node, tag) {
+                var elements = [], eles, 
+                    pattern  = new RegExp('(^|\\s)' + search_class + '(\\s|$)');
+
+                node = node || document;
+                tag  = tag  || '*';
+
+                eles = node.getElementsByTagName(tag);
+                for(var i = 0; i < eles.length; i++) {
+                    if(pattern.test(eles[i].className)) {
+                        elements.push(eles[i])
+                    }
+                }
+
+                return elements;
+            }
+        }
+
+        $.getScript = function(src, func){
+            var script = document.createElement('script');
+            
+            script.async  = 'async';
+            script.src    = src;
+            script.onload = func || function(){};
+            
+            $('head')[0].appendChild(script);
+        }
+
+        ;(function(){
+            var files = $('.toggle');
+            var ol    = $('ol', $('.prettyprint')[0]);
+            var li    = $('li', ol[0]);   
+
+            // 短路径和长路径变换
+            for(var i = 0; i < files.length; i++){
+                files[i].ondblclick = function(){
+                    var title = this.title;
+
+                    this.title = this.innerHTML;
+                    this.innerHTML = title;
+                }
+            }
+
+            (function () {
+                var expand = function (dom, expand) {
+                    var ol = $('ol', dom.parentNode)[0];
+                    expand = undefined === expand ? dom.attributes['data-expand'].value === '0' : undefined;
+                    if (expand) {
+                        dom.attributes['data-expand'].value = '1';
+                        ol.style.display = 'none';
+                        dom.innerText = 'Call Stack (展开)';
+                    } else {
+                        dom.attributes['data-expand'].value = '0';
+                        ol.style.display = 'block';
+                        dom.innerText = 'Call Stack (折叠)';
+                    }
+                };
+                var traces = $('.trace');
+                for (var i = 0; i < traces.length; i ++) {
+                    var h2 = $('h2', traces[i])[0];
+                    expand(h2);
+                    h2.onclick = function () {
+                        expand(this);
+                    };
+                }
+            })();
+
+            $.getScript('//cdn.bootcdn.net/ajax/libs/prettify/r298/prettify.min.js', function(){
+                prettyPrint();
+            });
+        })();
+    </script>
+    </body>
+</html>

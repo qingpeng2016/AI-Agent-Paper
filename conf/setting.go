@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/viper"
@@ -23,19 +24,11 @@ func Get_RUN_CONF() string {
 }
 
 type Config struct {
-	ServerConf        *Server        `mapstructure:"server"`
-	MysqlMasterConf   *Mysql         `mapstructure:"db"`
-	RedisConf         *Redis         `mapstructure:"redis"`
-	NotificationConf  *Notification  `mapstructure:"notification"`
-	AlipayConf        *Alipay        `mapstructure:"alipay"`
-	InvoiceLookupConf *InvoiceLookup `mapstructure:"invoice_lookup"`
-}
-
-// InvoiceLookup 企业开票抬头外部查询（诚数 API 支持名称/税号；Mgtv 发票抬头库按名称模糊查）。
-type InvoiceLookup struct {
-	ChengshuAPIKey          string `mapstructure:"chengshu_api_key"`
-	MgtvBaseURL             string `mapstructure:"mgtv_base_url"`
-	InsecureSkipTLSVerify   bool   `mapstructure:"insecure_skip_tls_verify"`
+	ServerConf       *Server       `mapstructure:"server"`
+	MysqlMasterConf  *Mysql        `mapstructure:"db"`
+	RedisConf        *Redis        `mapstructure:"redis"`
+	NotificationConf *Notification `mapstructure:"notification"`
+	AlipayConf       *Alipay       `mapstructure:"alipay"`
 }
 
 type Server struct {
@@ -47,6 +40,8 @@ type Server struct {
 	ApiHost         string `mapstructure:"api_host"`
 	MachineName     string `mapstructure:"machine_name"`
 	HTTPTimeoutSec  int    `mapstructure:"http_timeout_sec"`
+	CheckoutBaseURL string `mapstructure:"checkout_base_url"` // 收银台页面根 URL，如 http://127.0.0.1:8886
+	SigningKeyPath  string `mapstructure:"signing_key_path"`  // 平台 RSA 响应签名私钥 PEM 路径
 }
 
 type Mysql struct {
@@ -76,9 +71,9 @@ type Notification struct {
 }
 
 type LarkNotification struct {
-	AlertWebhookURL  string `mapstructure:"alert_webhook_url"`  // SendErrorLog 默认目标；未配 error_webhook_url 时亦用于错误报警
+	AlertWebhookURL  string `mapstructure:"alert_webhook_url"` // SendErrorLog 默认目标；未配 error_webhook_url 时亦用于错误报警
 	NotifyWebhookURL string `mapstructure:"notify_webhook_url"`
-	ErrorWebhookURL  string `mapstructure:"error_webhook_url"` // 可选；为空则与 alert_webhook_url 相同
+	ErrorWebhookURL  string `mapstructure:"error_webhook_url"` // 可选；为空则11与 alert_webhook_url 相同
 	ServiceName      string `mapstructure:"service_name"`
 	Timeout          int    `mapstructure:"timeout"`
 }
@@ -90,36 +85,29 @@ type Alipay struct {
 	Gateway    string `mapstructure:"gateway"`
 }
 
-// 文献 HTTP 端点 fallback（运行时以 paper_literature_platform 为准）
-const (
-	DefaultLiteratureArxivBaseURL           = "https://export.arxiv.org/api/query"
-	DefaultLiteratureOpenAlexBaseURL        = "https://api.openalex.org/works"
-	DefaultLiteratureSemanticScholarBaseURL = "https://api.semanticscholar.org/graph/v1/paper/search"
-	DefaultLiteratureCrossrefBaseURL        = "https://api.crossref.org/works"
-	DefaultLiteraturePubMedEutilsBaseURL    = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
-)
-
 var GlobalConf *Config
 
 func NewCfg() *Config {
 	runConfValue := Get_RUN_CONF()
 	if runConfValue == "" {
-		log.Fatal("run_conf parameter is required (set RUN_CONF environment variable or use --run_conf flag)")
+		runConfValue = "local"
+	}
+	if runConfValue == "local" && !IsRunBot() {
+		if _, err := os.Stat("conf/local.conf.yaml"); os.IsNotExist(err) {
+			cfg := &Config{ServerConf: &Server{
+				ServiceName: "fizzpay", Env: "local", RunMode: "release", Port: "127.0.0.1:8886",
+			}}
+			SetGlobalConf(cfg)
+			return cfg
+		}
 	}
 
 	switch runConfValue {
-	case "local":
-		return loadLocalConfig("conf/local.conf.yaml")
-	case "dev":
-		return loadLocalConfig("conf/dev.conf.yaml")
-	case "rock":
-		return loadLocalConfig("conf/rock.conf.yaml")
-	case "test":
-		return loadLocalConfig("conf/test.conf.yaml")
-	case "prod":
-		return loadLocalConfig("conf/prod.conf.yaml")
+	case "local", "dev", "rock", "test", "sandbox", "prod":
+		return loadLocalConfig("conf/" + runConfValue + ".conf.yaml")
 	default:
-		return loadLocalConfig("conf/local.conf.yaml")
+		log.Fatalf("unknown run_conf %q", runConfValue)
+		return nil
 	}
 }
 
@@ -134,17 +122,19 @@ func loadLocalConfig(filename string) *Config {
 
 func LoadSettingByFilePath(filename string) (*Config, error) {
 	var cfg Config
-	viper.SetConfigFile(filename)
-	if err := viper.ReadInConfig(); err != nil {
+	v := viper.New()
+	v.SetConfigFile(filename)
+	if err := v.ReadInConfig(); err != nil {
 		return nil, err
 	}
-	if err := viper.Unmarshal(&cfg); err != nil {
+	if err := v.Unmarshal(&cfg); err != nil {
 		return nil, err
+	}
+	if cfg.ServerConf == nil || cfg.ServerConf.Port == "" {
+		return nil, fmt.Errorf("server.port is required")
 	}
 	fmt.Printf("Loaded config from: %s (env: %s, service: %s)\n",
-		filename,
-		cfg.ServerConf.Env,
-		cfg.ServerConf.ServiceName)
+		filename, cfg.ServerConf.Env, cfg.ServerConf.ServiceName)
 	return &cfg, nil
 }
 
@@ -157,7 +147,33 @@ func GetServerName() string {
 }
 
 func GetEnv() string {
+	if GlobalConf == nil || GlobalConf.ServerConf == nil {
+		return ""
+	}
 	return GlobalConf.ServerConf.Env
+}
+
+// IsSandbox 当前进程是否为沙盒（run_conf=sandbox 或 server.env=sandbox）。
+func IsSandbox() bool {
+	return GetEnv() == "sandbox"
+}
+
+// sandboxSimulatedUpstream 沙盒默认不走真实 Gate；FIZZPAY_SANDBOX_INTEGRATION=1 时改走真实上游（E2E / 联调）。
+func sandboxSimulatedUpstream() bool {
+	if !IsSandbox() {
+		return false
+	}
+	return strings.TrimSpace(os.Getenv("FIZZPAY_SANDBOX_INTEGRATION")) != "1"
+}
+
+// SandboxSimulatedPayin 沙盒收款：创建订单不入真实上游，状态为待支付；sandbox/complete 模拟付款并入账、投递 Webhook。
+func SandboxSimulatedPayin() bool {
+	return sandboxSimulatedUpstream()
+}
+
+// SandboxSimulatedPayout 沙盒出款：不调用 Gate，创建后模拟成功并投递 payout.processing / payout.succeeded。
+func SandboxSimulatedPayout() bool {
+	return sandboxSimulatedUpstream()
 }
 
 func IsRunBot() bool {
@@ -222,3 +238,18 @@ func GetAlipayConf() *Alipay {
 	return GlobalConf.AlipayConf
 }
 
+func GetCheckoutBaseURL() string {
+	s := GetServeConf()
+	if s == nil {
+		return ""
+	}
+	return strings.TrimRight(strings.TrimSpace(s.CheckoutBaseURL), "/")
+}
+
+func GetSigningKeyPath() string {
+	s := GetServeConf()
+	if s == nil {
+		return ""
+	}
+	return strings.TrimSpace(s.SigningKeyPath)
+}
