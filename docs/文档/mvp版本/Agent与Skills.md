@@ -97,4 +97,16 @@ V1 坚持与 [成熟版本](../成熟版本/Agent与Skills.md) 完全一致的�
 | **小白走一条龙** | `task.intake` 生成默认计划队列：`解析规范(可选) → 找论文/传PDF → 锁定+精读矩阵 → 定题查新 → 综述 → 方案 → [有数据时: 统计+出图] → 论点账本 → 分章写作 → 独立核对 → 导出`。科研 Agent 按队列逐个装技能，每步给白话总结等人点「继续」。 |
 | **厉害学生精细用** | 跳过向导，在工作台直接点任意已插上的技能（例如先自己传 30 篇 PDF 跑 `literature.matrix`，写完初稿只点 `gate.evidence` 做投稿前自查，或圈选一段走 `write.revise` 看 Diff）。 |
 
-> 相比成熟版，V1 刻意延后了 `data.experiment`（外部 GPU 连接器）、`memory.recall / memory.save`（跨稿记忆）、`revise.split / revise.respond`（审稿修回）、`revise.plagiarism`（查重接口）和 `write.translate`（跨语种整稿派生），后续版本直接作为新 `SKILL.md` 插上即可，不改现有结构。
+> **V1 刻意未纳入的技能与工具（研究生高频需求，见 [学生系统 §5.2](学生系统.md)）：**
+>
+> | 能力 | 说明 | 计划 |
+> | --- | --- | --- |
+> | Zotero / 长期文献库 | 无双向往返；仅靠本稿 `literature.ingest` 上传 PDF | V2 连接器 |
+> | `memory.recall` / `memory.save` | 无跨稿 Research Memory | V2 |
+> | `data.experiment` + 外部算力 | 无 GPU / SSH / 训练代码迭代 | V2 |
+> | `revise.plagiarism` | 无投稿前查重 | V2 |
+> | `revise.split` / `revise.respond` | 无审稿 Rebuttal | V2 |
+> | 基金场景技能包 | 无国自然等 `flow.grant` | V2 |
+> | `write.translate` | 无整稿跨语种派生 | V2 |
+>
+> 上述能力后续作为新 `SKILL.md` / 新工具插上即可，不改 V1 四层结构。

@@ -28,6 +28,7 @@ deploy/.cache/
 
 # ThinkPHP / web-pc local runtime (may contain OSS keys, JWT, etc.)
 front/web-pc/runtime/
+docs/front/web-pc/runtime/
 
 # Log files
 /log/

@@ -70,7 +70,7 @@ if (!$isProduction) {
         $local = [
             'hostname' => $client['host'],
             'hostport' => $client['port'],
-            'database' => $client['database'],
+            'database' => getenv('AIPAPER_DB') ?: $client['database'],
             'username' => $client['user'],
             'password' => $client['password'],
         ];

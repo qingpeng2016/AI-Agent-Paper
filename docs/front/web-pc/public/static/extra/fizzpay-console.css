@@ -1,0 +1,208 @@
+.layui-layout-admin :is(.layui-header .layui-layout-right, .layui-side .layui-nav-tree) .layui-nav-item > a:has(.layui-nav-more) {
+    padding-inline-end: 36px;
+}
+
+.layui-layout-admin :is(.layui-header .layui-layout-right, .layui-side .layui-nav-tree) .layui-nav-item > a .layui-nav-more {
+    position: absolute;
+    top: 50%;
+    right: 12px;
+    display: grid;
+    width: 16px;
+    height: 16px;
+    place-items: center;
+    margin: 0;
+    padding: 0;
+    line-height: 1;
+    transform: translateY(-50%);
+}
+
+.layui-layout-admin :is(.layui-header .layui-layout-right, .layui-side .layui-nav-tree) :is(.layui-nav-item > a .layui-nav-more.layui-nav-mored, .layui-nav-itemed > a .layui-nav-more) {
+    transform: translateY(-50%) rotate(180deg);
+}
+
+:is(.fizzpay-merchant-console, .fizzpay-operations-console) .layui-body {
+    background: #f4f7f6;
+}
+
+:is(.fizzpay-merchant-console, .fizzpay-operations-console) .layui-side-tree :is(.layui-nav-item > a, .layui-nav-child a) {
+    font-size: 13px;
+}
+
+:is(.fizzpay-merchant-console, .fizzpay-operations-console) .layui-side-tree .layui-nav-child .nav-icon {
+    opacity: .85;
+}
+
+:is(.fizzpay-merchant-console, .fizzpay-operations-console) dialog::backdrop {
+    background: rgb(12 24 26 / .78);
+}
+
+#withdraw-quote-dialog .withdraw-quote-rate,
+#withdraw-quote-dialog .withdraw-quote-net,
+#withdraw-quote-rate-text,
+#withdraw-quote-net-text {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 400;
+}
+
+#withdraw-quote-dialog .withdraw-quote-rate .muted,
+#withdraw-quote-dialog .withdraw-quote-net .muted {
+    display: inline-block;
+    min-width: 5.5em;
+    margin-right: 8px;
+    font-weight: 500;
+    font-size: 13px;
+}
+
+#withdraw-quote-dialog select[name="account"] {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 13px;
+}
+
+#withdraw-verify-dialog .withdraw-verify-dl {
+    display: grid;
+    gap: 10px;
+    margin: 0 0 16px;
+}
+
+#withdraw-verify-dialog .withdraw-verify-dl > div {
+    display: grid;
+    grid-template-columns: 7.5em minmax(0, 1fr);
+    gap: 8px 12px;
+    align-items: start;
+}
+
+#withdraw-verify-dialog .withdraw-verify-dl dt {
+    margin: 0;
+    color: var(--muted, #66756f);
+    font-weight: 500;
+    font-size: 13px;
+}
+
+#withdraw-verify-dialog .withdraw-verify-dl dd {
+    margin: 0;
+    font-weight: 400;
+    overflow-wrap: anywhere;
+}
+
+:is(.fizzpay-merchant-console, .fizzpay-operations-console) .think-page-body td,
+:is(.fizzpay-merchant-console, .fizzpay-operations-console) .think-page-body th {
+    overflow-wrap: normal;
+    word-break: normal;
+}
+
+:is(.fizzpay-merchant-console, .fizzpay-operations-console) .think-page-body .team-table-wrap {
+    overflow-x: auto;
+}
+
+:is(.fizzpay-merchant-console, .fizzpay-operations-console) .think-page-body .team-table td.col-status .tag {
+    display: inline-block;
+    white-space: nowrap;
+}
+
+:is(.fizzpay-merchant-console, .fizzpay-operations-console) .think-page-body td.col-payee {
+    vertical-align: top;
+    white-space: nowrap;
+}
+
+:is(.fizzpay-merchant-console, .fizzpay-operations-console) .think-page-body .payee-block {
+    display: inline-block;
+    margin: 0;
+    padding: 6px 8px;
+    border: 1px solid var(--border, #dce5e2);
+    border-radius: 8px;
+    background: var(--raised, #f7faf9);
+    white-space: pre;
+    font: 13px/1.15 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+#bank-account-dialog.dialog-wide,
+#bank-account-dialog.dialog-wide:modal {
+    width: min(1120px, calc(100vw - 32px));
+}
+
+#bank-account-dialog .bank-account-grid {
+    display: grid;
+    gap: 0;
+    width: 100%;
+    font-size: 13px;
+}
+
+#bank-account-dialog .bank-account-grid-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 0.75fr) 4.25rem minmax(4.5rem, max-content) minmax(13rem, max-content);
+    gap: 10px 12px;
+    align-items: center;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+}
+
+#bank-account-dialog .bank-account-grid-row:last-child {
+    border-bottom: 0;
+}
+
+#bank-account-dialog .bank-account-grid-head {
+    padding-top: 0;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 650;
+}
+
+#bank-account-dialog .bank-account-grid-row > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+#bank-account-dialog .bank-account-grid-tail {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+#bank-account-dialog .bank-account-grid-status {
+    white-space: nowrap;
+}
+
+#bank-account-dialog .bank-account-grid-actions,
+#bank-account-dialog .bank-account-grid-actions-head {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    width: auto;
+    min-width: 13rem;
+    max-width: 100%;
+    justify-self: end;
+    box-sizing: border-box;
+}
+
+#bank-account-dialog .bank-account-grid-actions form {
+    display: flex;
+    margin: 0;
+}
+
+#bank-account-dialog .bank-account-grid-actions a.button-secondary,
+#bank-account-dialog .bank-account-grid-actions form button {
+    width: auto;
+    flex: 0 0 auto;
+    min-height: var(--control-height);
+    padding: 7px 12px;
+    font-size: 13px;
+    white-space: nowrap;
+    justify-content: center;
+    box-sizing: border-box;
+}
+
+.bank-account-detail-readonly dd code {
+    word-break: break-all;
+}
+
+#bank-account-view-dialog.dialog-wide,
+#bank-account-view-dialog.dialog-wide:modal {
+    width: min(1120px, calc(100vw - 32px));
+}
+
+#bank-account-view-dialog:modal {
+    z-index: 2;
+}
