@@ -68,11 +68,11 @@ $on = static function (string $key) use ($here): bool {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= htmlspecialchars($title ?? '') ?> · <?= $t('学生系统', 'Student') ?></title>
-<link rel="stylesheet" href="/static/team.css?v=aipaper-nav26">
-<link rel="stylesheet" href="/static/aipaper.css?v=aipaper-nav26">
-<link rel="stylesheet" href="/static/paper-workflow.css?v=aipaper-nav26">
-<link rel="stylesheet" href="/static/airs-workbench.css?v=aipaper-nav26">
-<?php if ($isAuth): ?><link rel="stylesheet" href="/static/auth-studio.css?v=aipaper-nav26"><?php endif; ?>
+<link rel="stylesheet" href="/static/team.css?v=aipaper-nav32">
+<link rel="stylesheet" href="/static/aipaper.css?v=aipaper-nav32">
+<link rel="stylesheet" href="/static/paper-workflow.css?v=aipaper-nav32">
+<link rel="stylesheet" href="/static/airs-workbench.css?v=aipaper-nav32">
+<?php if ($isAuth): ?><link rel="stylesheet" href="/static/auth-studio.css?v=aipaper-nav32"><?php endif; ?>
 </head>
 <?php if ($isAuth): ?>
 <body class="auth-studio">
@@ -88,7 +88,7 @@ include dirname(__DIR__, 2) . '/aipaper/view/partials/auth-shell.php';
 <?php if (!empty($ok)): ?><div class="flash flash-ok" role="status"><span><?= htmlspecialchars($ok) ?></span><button type="button" class="flash-dismiss" data-flash-dismiss aria-label="<?= $t('关闭', 'Dismiss') ?>">×</button></div><?php endif; ?>
 <?php include $viewFile; ?>
 <?php include dirname(__DIR__, 2) . '/aipaper/view/partials/auth-shell-end.php'; ?>
-<script src="/static/aipaper.js?v=aipaper-nav26"></script>
+<script src="/static/aipaper.js?v=aipaper-nav32"></script>
 <?php else: ?>
 <body class="platform-team airs-workbench">
 <header class="team-header">
@@ -119,7 +119,7 @@ include dirname(__DIR__, 2) . '/aipaper/view/partials/auth-shell.php';
 </main>
 </div>
 <?php include __DIR__ . '/../../aipaper/view/dialogs.php'; ?>
-<script src="/static/aipaper.js?v=aipaper-nav26"></script>
+<script src="/static/aipaper.js?v=aipaper-nav32"></script>
 <?php if (isset($balance) && (int) $balance < 1): ?>
 <script>
 document.querySelectorAll('main button').forEach(function (btn) {

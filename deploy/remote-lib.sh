@@ -43,11 +43,6 @@ ensure_app_git_repo() {
 }
 
 git_sync_branch() {
-  if [[ "${DEPLOY_SKIP_GIT:-0}" == "1" ]]; then
-    cd "${APP_DIR}"
-    echo ">>> [服务器] 跳过 git 同步（代码已由 rsync 上传）"
-    return 0
-  fi
   ensure_app_git_repo
   cd "${APP_DIR}"
   if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then

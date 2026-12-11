@@ -44,11 +44,10 @@ PAPER_GO_VERSION="${PAPER_GO_VERSION:-1.22.5}"
 GIT_FETCH_TIMEOUT="${GIT_FETCH_TIMEOUT}"
 GIT_REPO_URL="${GIT_REPO_URL}"
 GIT_CLEAN_BIN="1"
-DEPLOY_SKIP_GIT="${DEPLOY_SKIP_GIT:-0}"
 
 LOG_DIR="\${APP_DIR}/logs"
 BIN_DIR="\${APP_DIR}/bin"
-PID_NAME="fizzpay-\${MODE}"
+PID_NAME="ai-agent-paper-\${MODE}"
 PID_FILE="\${LOG_DIR}/\${PID_NAME}.pid"
 LOG_FILE="\${LOG_DIR}/\${PID_NAME}-nohup.log"
 
@@ -69,7 +68,7 @@ read_proc_cmdline() {
 
 is_mall_go_cmd() {
   local cmd="\$1"
-  [[ "\${cmd}" == *"main.go"* || "\${cmd}" == *"/bin/\${MALL_BIN_NAME}"* || "\${cmd}" == *"\${MALL_BIN_NAME}"* || "\${cmd}" == *"fizzpay"* || "\${cmd}" == *"--run_conf="* ]]
+  [[ "\${cmd}" == *"main.go"* || "\${cmd}" == *"/bin/\${MALL_BIN_NAME}"* || "\${cmd}" == *"\${MALL_BIN_NAME}"* || "\${cmd}" == *"ai-agent-paper"* || "\${cmd}" == *"--run_conf="* ]]
 }
 
 # go run 编译后的子进程 cmdline 常无 --run_bot；用 cwd=APP_DIR + go-build/main 识别
@@ -113,7 +112,7 @@ mall_bot_ready() {
       return 0
     fi
   fi
-  if [[ -f "\${LOG_FILE}" ]] && grep -qE 'bot scheduler-Started|bot Start|FizzPay bot' "\${LOG_FILE}" 2>/dev/null; then
+  if [[ -f "\${LOG_FILE}" ]] && grep -qE 'bot scheduler-Started|bot Start|AI-Agent-Paper bot' "\${LOG_FILE}" 2>/dev/null; then
     if [[ -f "\${PID_FILE}" ]]; then
       pid=\$(tr -d '[:space:]' <"\${PID_FILE}" 2>/dev/null || true)
       [[ -n "\${pid}" ]] && kill -0 "\${pid}" 2>/dev/null && return 0
@@ -197,7 +196,7 @@ proc_is_app_run_bot() {
     if [[ "\${cwd}" == "\${APP_DIR}" ]]; then
       return 0
     fi
-    if [[ "\${cmd}" == *"main.go"* || "\${cmd}" == *"\${MALL_BIN_NAME}"* || "\${cmd}" == *"fizzpay"* ]]; then
+    if [[ "\${cmd}" == *"main.go"* || "\${cmd}" == *"\${MALL_BIN_NAME}"* || "\${cmd}" == *"ai-agent-paper"* ]]; then
       return 0
     fi
   fi
@@ -224,7 +223,7 @@ proc_is_app_run_user() {
     if [[ "\${cwd}" == "\${APP_DIR}" ]]; then
       return 0
     fi
-    if [[ "\${cmd}" == *"main.go"* || "\${cmd}" == *"\${MALL_BIN_NAME}"* || "\${cmd}" == *"fizzpay"* ]]; then
+    if [[ "\${cmd}" == *"main.go"* || "\${cmd}" == *"\${MALL_BIN_NAME}"* || "\${cmd}" == *"ai-agent-paper"* ]]; then
       return 0
     fi
   fi
@@ -282,7 +281,7 @@ kill_all_run_bot_processes() {
 }
 
 stop_mall() {
-  echo ">>> [服务器] 停止 fizzpay/\${MODE}"
+  echo ">>> [服务器] 停止 ai-agent-paper/\${MODE}"
   if [[ "\${RUN_BOT}" == "true" ]]; then
     kill_all_run_bot_processes TERM
   else
@@ -331,7 +330,7 @@ show_mall_status() {
 wait_for_mall() {
   local i pid wait_sec=30
   if [[ "\${PAPER_USE_GO_RUN}" == "1" ]]; then
-    wait_sec=300
+    wait_sec=120
   fi
   echo ">>> [服务器] 等待进程就绪（最多 \${wait_sec}s）..."
   for i in \$(seq 1 "\${wait_sec}"); do
@@ -419,10 +418,9 @@ EOF
 echo ">>> 后端 分支=${BRANCH} 动作=${ACTION} 模式=${MODE} run_conf=${RUN_CONF} go_run=${PAPER_USE_GO_RUN}"
 run_ssh "mkdir -p '${APP_DIR}'"
 deploy_sync_local_conf "$RUN_CONF"
-deploy_sync_run_conf "$RUN_CONF"
 if ! run_remote_bash "$REMOTE_SCRIPT_BODY"; then
   echo ">>> 远程脚本返回非 0" >&2
-  echo ">>> 服务器日志: ${APP_DIR}/logs/fizzpay-${MODE}-nohup.log" >&2
+  echo ">>> 服务器日志: ${APP_DIR}/logs/ai-agent-paper-${MODE}-nohup.log" >&2
   echo ">>> 若上方已有 RUNNING，可: ./deploy-service.sh master status" >&2
   exit 1
 fi

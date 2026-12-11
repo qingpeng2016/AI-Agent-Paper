@@ -1,0 +1,41 @@
+server:
+  service_name: "ai-agent-paper"
+  run_mode: ""
+  port: "127.0.0.1:8886"
+  product_name: "ai-agent-paper"
+  env: "dev"
+  machine_name: "ai-agent-paper-dev"
+  http_timeout_sec: 30
+
+db:
+  user: "root"
+  password: ""
+  host: "127.0.0.1"
+  db_name: "ai_agent_paper"
+  max_idle_conn: 5
+  max_open_conn: 50
+  log_mode: true
+
+redis:
+  mode: standalone
+  username: ""
+  password: ""
+  host: "127.0.0.1"
+  port: 6379
+  db: 2
+  tls: false
+  pool_size: 20
+  min_idle: 5
+
+alipay:
+  app_id: ""
+  private_key: ""
+  gateway: "https://openapi.alipay.com/gateway.do"
+
+notification:
+  lark:
+    alert_webhook_url: ""
+    notify_webhook_url: ""
+    error_webhook_url: ""
+    service_name: "ai-agent-paper"
+    timeout: 10

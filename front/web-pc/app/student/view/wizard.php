@@ -1,50 +1,68 @@
 <?php
+
+use app\aipaper\support\WizardFlow;
+
 $en = ($uiLang ?? 'zh') === 'en';
-$stepNames = [
-    'intake' => $en ? 'Title' : '确认题目', 'guideline' => $en ? 'Guideline' : '规范', 'literature' => $en ? 'Literature' : '文献', 'matrix' => $en ? 'Matrix' : '矩阵',
-    'topic' => $en ? 'Topic' : '选题', 'review' => $en ? 'Review' : '综述', 'plan' => $en ? 'Plan' : '方案', 'data' => $en ? 'Data' : '数据',
-    'claims' => $en ? 'Claims' : '论点', 'write' => $en ? 'Write' : '写作', 'verify' => $en ? 'Verify' : '核对', 'export' => $en ? 'Export' : '导出',
-];
-$stepPages = [
-    'intake' => 'attr', 'guideline' => 'guide', 'literature' => 'literature', 'matrix' => 'matrix',
-    'topic' => 'topic', 'review' => 'review', 'plan' => 'plan', 'data' => 'data',
-    'claims' => 'claims', 'write' => 'write', 'verify' => 'verify', 'export' => 'export',
-];
 $current = (string) ($sess['step_key'] ?? '');
 $msId = (int) $ms['id'];
-$currentLabel = $stepNames[$current] ?? $current;
-$currentHref = '/student/work/' . ($stepPages[$current] ?? 'attr') . '.html?id=' . $msId;
+$confirmed = json_decode((string) ($sess['confirmed_json'] ?? '{}'), true) ?: [];
+$meta = WizardFlow::meta($current);
+$moduleId = WizardFlow::moduleIdForStep($current);
+$moduleSteps = WizardFlow::stepsForModule($moduleId, $steps);
 $idx = array_search($current, $steps, true);
 $stepNo = $idx === false ? 0 : (int) $idx + 1;
 $stepTotal = max(1, count($steps));
 $pct = (int) round(($stepNo / $stepTotal) * 100);
+$editHref = '/student/work/' . ($meta['page'] ?? 'attr') . '.html?id=' . $msId;
 $t = static function (string $zh, string $eng) use ($en): string {
     return $en ? $eng : $zh;
 };
+$title = $en ? ($meta['title_en'] ?? $current) : ($meta['title_zh'] ?? $current);
+$summary = $en ? ($meta['summary_en'] ?? '') : ($meta['summary_zh'] ?? '');
+$moduleMeta = null;
+foreach (WizardFlow::MODULES as $m) {
+    if ($m['id'] === $moduleId) {
+        $moduleMeta = $m;
+        break;
+    }
+}
+$isExport = $current === 'export';
+$iconFor = static function (string $status): string {
+    return match ($status) {
+        'completed' => '✓',
+        'running' => '…',
+        'waiting_human' => '⏸',
+        'failed' => '!',
+        default => '○',
+    };
+};
 ?>
-<div class="page-toolbar"><h1><?= $t('一条龙', 'Wizard') ?></h1></div>
-<section class="wizard-panel">
+<section class="wizard-panel wf-panel wizard-panel--page">
+<?php if ($moduleMeta): ?>
+<header class="wizard-module-head">
+<h2 class="wf-title wf-title--module-head"><?= htmlspecialchars($en ? $moduleMeta['label_en'] : $moduleMeta['label_zh']) ?></h2>
+<p class="wf-meta wizard-module-desc"><?= htmlspecialchars($en ? $moduleMeta['desc_en'] : $moduleMeta['desc_zh']) ?></p>
+</header>
+<?php endif; ?>
 <div class="wizard-progress-head">
 <div class="wizard-progress-meta">
-<span class="wizard-progress-label"><?= $t('进度', 'Progress') ?></span>
+<span class="wizard-progress-label"><?= $t('全稿进度', 'Manuscript progress') ?></span>
 <span class="wizard-progress-fraction"><?= $stepNo ?> <span class="muted">/ <?= $stepTotal ?></span></span>
 </div>
-<div class="wizard-progress-bar" role="progressbar" aria-valuenow="<?= $stepNo ?>" aria-valuemin="1" aria-valuemax="<?= $stepTotal ?>" aria-label="<?= $t('流程进度', 'Workflow progress') ?>">
+<div class="wizard-progress-bar" role="progressbar" aria-valuenow="<?= $stepNo ?>" aria-valuemin="1" aria-valuemax="<?= $stepTotal ?>">
 <div class="wizard-progress-fill" style="width:<?= (int) $pct ?>%"></div>
 </div>
 </div>
+<?php if (count($moduleSteps) > 1): ?>
 <div class="wizard-track-wrap">
-<ol class="wizard-track">
-<?php foreach ($steps as $i => $step):
-    $href = '/student/work/' . ($stepPages[$step] ?? 'attr') . '.html?id=' . $msId;
+<ol class="wizard-track wizard-track--sub">
+<?php foreach ($moduleSteps as $i => $step):
+    $sm = WizardFlow::meta($step);
+    $href = '/student/work/wizard.html?id=' . $msId . '&step=' . rawurlencode($step);
     $isCurrent = $current === $step;
-    $state = 'todo';
-    if ($isCurrent) {
-        $state = 'current';
-    } elseif ($idx !== false && $i < $idx) {
-        $state = 'done';
-    }
-    $label = $stepNames[$step] ?? $step;
+    $st = WizardFlow::stepStatus($step, $current, $steps, $confirmed);
+    $state = $isCurrent ? 'current' : ($st === 'completed' ? 'done' : 'todo');
+    $label = $en ? ($sm['title_en'] ?? $step) : ($sm['title_zh'] ?? $step);
 ?>
 <li class="wizard-track-item wizard-track-item--<?= $state ?>">
 <a class="wizard-track-link" href="<?= htmlspecialchars($href) ?>"<?= $isCurrent ? ' aria-current="step"' : '' ?>>
@@ -55,17 +73,52 @@ $t = static function (string $zh, string $eng) use ($en): string {
 <?php endforeach; ?>
 </ol>
 </div>
-<div class="wizard-focus">
-<p class="wizard-focus-eyebrow"><?= $t('当前步骤', 'Current step') ?></p>
-<h2 class="wizard-step-title"><?= htmlspecialchars($currentLabel) ?></h2>
-<p class="muted wizard-hint"><?= $t('在左侧工作台对应页面完成编辑后，回到这里标记进入下一步。', 'Edit on the matching workbench page, then mark the step done here.') ?></p>
-<div class="wizard-actions">
-<a class="paper-btn-secondary atm-btn-ghost" href="<?= htmlspecialchars($currentHref) ?>"><?= $t('打开本步编辑页', 'Open this step') ?></a>
+<?php endif; ?>
+<?php include __DIR__ . '/partials/wizard/panel.php'; ?>
+<section class="wf-panel paper-panel--flow wizard-flow-panel">
+<div class="paper-flow-head">
+<h3 class="wf-title paper-panel-title--tight"><?= $t('运行进度', 'Run progress') ?></h3>
+<span class="paper-flow-badge paper-flow-badge--running"><?= $t('执行中', 'Running') ?></span>
+</div>
+<?php if ($current === 'intake'): ?>
+<p class="wizard-boundary"><?= htmlspecialchars(WizardFlow::intakeBoundaryZh()) ?></p>
+<?php endif; ?>
+<?php if (WizardFlow::showTopicPhases($current)):
+    $phases = WizardFlow::topicPhaseRows($current, $steps, $en);
+?>
+<ol class="paper-flow-steps">
+<?php foreach ($phases as $row): ?>
+<li class="paper-flow-step paper-flow-step--<?= htmlspecialchars($row['status'] === 'waiting_human' ? 'running' : ($row['status'] === 'pending' ? 'pending' : $row['status'])) ?>">
+<span class="paper-flow-step-icon" aria-hidden="true"><?= htmlspecialchars($iconFor($row['status'])) ?></span>
+<div class="paper-flow-step-body">
+<span class="paper-flow-step-label"><?= htmlspecialchars($row['label']) ?></span>
+<?php if ($row['status'] === 'running'): ?>
+<span class="paper-flow-step-running"><?= $t('流水线处理中，完成后自动进入下一步', 'Pipeline running — advances automatically') ?></span>
+<?php elseif ($row['status'] === 'waiting_human'): ?>
+<span class="paper-flow-step-running"><?= $t('即将写入并进入下一步', 'Finishing this stage…') ?></span>
+<?php endif; ?>
+</div>
+</li>
+<?php endforeach; ?>
+</ol>
+<?php else: ?>
+<ol class="paper-flow-steps">
+<li class="paper-flow-step paper-flow-step--running">
+<span class="paper-flow-step-icon" aria-hidden="true">…</span>
+<div class="paper-flow-step-body">
+<span class="paper-flow-step-label"><?= htmlspecialchars($title) ?></span>
+<span class="paper-flow-step-running"><?= htmlspecialchars($summary) ?></span>
+</div>
+</li>
+</ol>
+<?php endif; ?>
+<p class="wf-meta wizard-pipeline-note"><?= $t('一条龙按队列自动执行各技能；本步产出写入同一稿件，完成后自动进入下一步。', 'The wizard runs each skill in queue and advances when the step finishes.') ?></p>
+<details class="wizard-mock-details">
+<summary><?= $t('演示：Mock 自动填充', 'Demo: mock fill') ?></summary>
+<div class="wizard-actions wizard-actions--mock">
 <form method="post"><input type="hidden" name="act" value="mock_step"><button type="submit" class="paper-btn-generate"><?= $t('Mock 本步并下一步', 'Mock step & next') ?></button></form>
-<form method="post"><input type="hidden" name="act" value="next"><button type="submit" class="button-secondary"><?= $t('本步已完成，下一步', 'Step done — next') ?></button></form>
-<form method="post"><input type="hidden" name="act" value="mock_all"><button type="submit" class="paper-btn-primary" data-confirm data-confirm-title="<?= $t('Mock 跑通全流程', 'Mock full pipeline') ?>" data-confirm-body="<?= $t('将从当前步自动演示到导出，并生成 Markdown/BibTeX（不扣额度）。确定？', 'Auto-mock through export with demo content. No quota charge. Continue?') ?>"><?= $t('Mock 跑到导出', 'Mock through export') ?></button></form>
+<form method="post"><input type="hidden" name="act" value="mock_all"><button type="submit" class="paper-btn-primary" data-confirm data-confirm-title="<?= $t('Mock 跑通全流程', 'Mock full pipeline') ?>" data-confirm-body="<?= $t('将从当前步自动演示到导出（不扣额度）。确定？', 'Auto-mock through export. No quota. Continue?') ?>"><?= $t('Mock 跑到导出', 'Mock through export') ?></button></form>
 </div>
-<p class="wizard-footnote muted" style="margin-top:12px"><?= $t('Mock 按稿件标题动态生成文献、综述与分章正文；导出文件可在「导出」页下载。', 'Mock fills literature, review, sections from your title; download export from Export page.') ?></p>
-</div>
+</details>
 </section>
-<p class="muted wizard-footnote"><?= $t('上方时间线可点开任一步回看；左侧菜单与步骤一一对应。', 'Use the timeline to jump; the left menu lists the same steps.') ?></p>
+</section>

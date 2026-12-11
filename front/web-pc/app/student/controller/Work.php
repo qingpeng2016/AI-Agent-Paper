@@ -71,6 +71,15 @@ class Work extends Portal
     public function wizard()
     {
         [$paper, $ms] = $this->boot();
+        $jump = (string) $this->request->get('step', '');
+        if ($jump !== '' && !$this->request->isPost()) {
+            try {
+                $paper->wizard($this->uid(), (int) $ms['id'], $jump);
+            } catch (PaperException $e) {
+                $this->flashError($e);
+            }
+            $this->redirect('/student/work/wizard.html?id=' . (int) $ms['id']);
+        }
         if ($this->request->isPost()) {
             $act = (string) $this->request->post('act');
             try {
@@ -83,22 +92,44 @@ class Work extends Portal
                 } elseif ($act === 'mock_all') {
                     $msg = $paper->wizardMockThrough($this->uid(), (int) $ms['id']);
                     $this->flashOk('一条龙 Mock 完成：' . $msg);
+                } elseif ($act === 'step') {
+                    $this->wizardStepAction($paper, $ms);
+                    $this->flashOk('已保存');
                 } else {
                     $paper->wizard($this->uid(), (int) $ms['id'], (string) $this->request->post('step_key'));
                 }
             } catch (PaperException $e) {
                 $this->flashError($e);
             }
-            $this->redirect('/student/work/wizard.html?id=' . $ms['id']);
+            $tail = '';
+            if ($act === 'step' && in_array((string) $this->request->post('step_act', ''), ['search', 'include', 'exclude', 'upload', 'patch', 'freeze'], true)) {
+                $tail = '&lit_dialog=1';
+            }
+            $this->redirect('/student/work/wizard.html?id=' . (int) $ms['id'] . $tail);
         }
+        $ms = $paper->manuscript($this->uid(), (int) $ms['id']);
         $snap = $paper->snapshot((int) $ms['pack_snapshot_id']);
         $sess = Db::name('mvp_wizard_sessions')->where('manuscript_id', $ms['id'])->find();
-        $this->render('student', 'wizard', [
+        $packLabel = (string) Db::name('mvp_pack_snapshots')->alias('s')
+            ->join('mvp_discipline_packs p', 'p.id = s.pack_id')
+            ->where('s.id', (int) $ms['pack_snapshot_id'])
+            ->value('p.name_zh');
+        $packLabel = Text::repairUtf8Mojibake($packLabel);
+        $draft = $paper->wizardDraft((int) $ms['id']);
+        if ($draft === [] && ($ms['title'] ?? '') !== '') {
+            $draft = ['keywords' => (string) $ms['title'], 'description' => ''];
+        }
+        $this->render('student', 'wizard', array_merge([
             'title' => '一条龙', 'ms' => $ms, 'sess' => $sess,
             'steps' => $paper->stepsFor($snap, (string) $ms['scene_key'], (bool) $ms['has_data']),
             'balance' => $paper->balance($this->uid()),
             'showData' => ($snap['sandbox_mode'] ?? '') === 'on' && (int) $ms['has_data'] === 1,
-        ]);
+            'snap' => $snap,
+            'packLabel' => $packLabel,
+            'draft' => $draft,
+            'sources' => $snap['sources'] ?? [],
+            'openLitDialog' => $this->request->get('lit_dialog') === '1',
+        ], $this->wizardStepPayload($paper, $ms, (string) ($sess['step_key'] ?? ''))));
     }
 
     public function literature()
@@ -394,6 +425,215 @@ class Work extends Portal
         }
         $action = $this->request->action();
         $this->redirect('/student/work/' . $action . '.html?id=' . $ms['id']);
+    }
+
+    private function wizardStepShouldAutoAdvance(string $stepKey, string $stepAct): bool
+    {
+        return match ($stepKey) {
+            'intake' => $stepAct === 'save',
+            'guideline' => $stepAct === 'confirm',
+            'literature' => $stepAct === 'freeze',
+            'matrix' => $stepAct === 'generate',
+            'topic' => $stepAct === 'select' || $stepAct === 'generate',
+            'review' => $stepAct === 'confirm',
+            'plan' => $stepAct === 'confirm',
+            'data' => $stepAct === 'run' || $stepAct === 'upload',
+            'claims' => $stepAct === 'save' || $stepAct === 'generate',
+            'write' => $stepAct === 'save' || $stepAct === 'generate',
+            'export' => $stepAct === 'export',
+            default => false,
+        };
+    }
+
+    private function wizardStepAction(Paper $paper, array $ms): void
+    {
+        $sess = Db::name('mvp_wizard_sessions')->where('manuscript_id', $ms['id'])->find();
+        $step = (string) ($sess['step_key'] ?? '');
+        $sa = (string) $this->request->post('step_act', '');
+        $id = (int) $ms['id'];
+        $uid = $this->uid();
+
+        switch ($step) {
+            case 'intake':
+                if ($sa === 'save') {
+                    $post = $this->request->post();
+                    $post['has_data'] = $this->request->post('has_data') ? 1 : 0;
+                    $paper->patchManuscript($uid, $id, $post);
+                    $paper->saveWizardDraft($id, [
+                        'description' => (string) $this->request->post('description', ''),
+                    ]);
+                }
+                break;
+            case 'guideline':
+                if ($sa === 'upload') {
+                    $paper->uploadGuideline($uid, $id, 'storage/mvp/guide.pdf');
+                } elseif ($sa === 'confirm') {
+                    $paper->confirmGuideline($uid, $id, (array) $this->request->post('item_ids', []));
+                }
+                break;
+            case 'literature':
+                $draftPatch = [
+                    'keywords' => (string) $this->request->post('keywords', ''),
+                    'description' => (string) $this->request->post('description', ''),
+                    'venues' => array_values((array) $this->request->post('venues', [])),
+                    'intensity' => (string) $this->request->post('intensity', 'standard'),
+                    'audit' => (string) $this->request->post('audit', 'normal'),
+                    'random_refs' => $this->request->post('random_refs') ? 1 : 0,
+                    'year_from' => (int) $this->request->post('year_from', 2020),
+                    'year_to' => (int) $this->request->post('year_to', 2026),
+                ];
+                $paper->saveWizardDraft($id, $draftPatch);
+                if ($sa === 'search') {
+                    $q = trim((string) $this->request->post('keywords', ''));
+                    if ($q === '') {
+                        throw new PaperException('VALIDATION', '请填写检索关键词');
+                    }
+                    $src = array_values((array) $this->request->post('sources', []));
+                    $paper->search($uid, $id, $q, $src, (int) $draftPatch['year_from'], (int) $draftPatch['year_to']);
+                } elseif ($sa === 'include') {
+                    $paper->includeHit($uid, $id, (int) $this->request->post('hit_id'));
+                } elseif ($sa === 'upload') {
+                    $file = $this->request->file('pdf');
+                    $name = $file ? $file->getOriginalName() : 'upload.pdf';
+                    $paper->uploadPdf($uid, $id, $name, 'storage/mvp/' . $name);
+                } elseif ($sa === 'patch') {
+                    $paper->patchItem($uid, $id, (int) $this->request->post('item_id'), (string) $this->request->post('title'), (int) $this->request->post('year'));
+                } elseif ($sa === 'exclude') {
+                    $paper->excludeItem($uid, $id, (int) $this->request->post('item_id'));
+                } elseif ($sa === 'freeze') {
+                    $paper->freeze($uid, $id);
+                }
+                break;
+            case 'matrix':
+                if ($sa === 'generate') {
+                    $paper->generateMatrix($uid, $id);
+                } elseif ($sa === 'patch') {
+                    $paper->patchMatrix($uid, $id, (int) $this->request->post('row_id'), $this->request->post());
+                }
+                break;
+            case 'topic':
+                if ($sa === 'generate') {
+                    $paper->generateTopic($uid, $id);
+                } else {
+                    $paper->selectTopic($uid, $id, (int) $this->request->post('option_id'), (string) $this->request->post('title'));
+                }
+                break;
+            case 'review':
+                if ($sa === 'generate') {
+                    $paper->generateReview($uid, $id);
+                } elseif ($sa === 'confirm') {
+                    $paper->confirmReview($uid, $id);
+                } else {
+                    $paper->saveReview($uid, $id, (string) $this->request->post('body_md'));
+                }
+                break;
+            case 'plan':
+                if ($sa === 'generate') {
+                    $paper->generatePlan($uid, $id);
+                } elseif ($sa === 'confirm') {
+                    $paper->confirmPlan($uid, $id);
+                } else {
+                    $paper->savePlan($uid, $id, $this->request->post());
+                }
+                break;
+            case 'data':
+                if ($sa === 'run') {
+                    $paper->sandbox($uid, $id, (string) $this->request->post('chart', 'bar'));
+                } elseif ($sa === 'upload') {
+                    $csv = (string) $this->request->post('csv', '');
+                    if (trim($csv) === '') {
+                        throw new PaperException('VALIDATION', '请粘贴或填写 CSV 内容');
+                    }
+                    $paper->uploadData($uid, $id, 'storage/mvp/data.csv', $csv);
+                }
+                break;
+            case 'claims':
+                if ($sa === 'generate') {
+                    $paper->generateClaims($uid, $id);
+                } elseif ($sa === 'save') {
+                    $rows = [];
+                    $titles = (array) $this->request->post('title', []);
+                    $codes = (array) $this->request->post('code', []);
+                    $statuses = (array) $this->request->post('status', []);
+                    foreach ($titles as $i => $title) {
+                        if (trim((string) $title) === '') {
+                            continue;
+                        }
+                        $rows[] = [
+                            'code' => (string) ($codes[$i] ?? ''),
+                            'title' => (string) $title,
+                            'status' => (string) ($statuses[$i] ?? 'supported'),
+                            'matrix_row_id' => (int) ($this->request->post('matrix_row_id')[$i] ?? 0),
+                            'sandbox_run_id' => (int) ($this->request->post('sandbox_run_id')[$i] ?? 0),
+                        ];
+                    }
+                    $paper->saveClaims($uid, $id, $rows);
+                }
+                break;
+            case 'write':
+                $key = (string) $this->request->post('section_key');
+                if ($sa === 'generate') {
+                    $paper->generateSection($uid, $id, $key);
+                } else {
+                    $paper->saveSection($uid, $id, $key, (string) $this->request->post('body_md'));
+                }
+                break;
+            case 'export':
+                if ($sa === 'export') {
+                    $paper->export($uid, $id, (array) $this->request->post('formats', []));
+                }
+                break;
+            default:
+                throw new PaperException('VALIDATION', '本步请在下方表单操作');
+        }
+    }
+
+    /** @return array<string,mixed> */
+    private function wizardStepPayload(Paper $paper, array $ms, string $step): array
+    {
+        $id = (int) $ms['id'];
+        return match ($step) {
+            'literature' => [
+                'hits' => $paper->hits($id),
+                'items' => $paper->items($id),
+            ],
+            'matrix' => ['rows' => $paper->matrix($id)],
+            'topic' => [
+                'options' => Db::name('mvp_topic_options')->where('manuscript_id', $id)->select()->toArray(),
+                'gaps' => Db::name('mvp_topic_gaps')->where('manuscript_id', $id)->select()->toArray(),
+            ],
+            'review' => ['review' => Db::name('mvp_reviews')->where('manuscript_id', $id)->find()],
+            'plan' => ['plan' => Db::name('mvp_plans')->where('manuscript_id', $id)->find()],
+            'claims' => ['claims' => Db::name('mvp_claims')->where('manuscript_id', $id)->select()->toArray()],
+            'guideline' => [
+                'guideItems' => Db::name('mvp_guideline_items')->where('manuscript_id', $id)->select()->toArray(),
+            ],
+            'write' => $this->wizardWriteSections($paper, $ms, $id),
+            'verify' => [
+                'report' => Db::name('mvp_verify_reports')->where('manuscript_id', $id)->order('id desc')->find(),
+            ],
+            'export' => [
+                'exports' => Db::name('mvp_exports')->where('manuscript_id', $id)->order('id desc')->limit(8)->select()->toArray(),
+            ],
+            default => [],
+        };
+    }
+
+    /** @return array{sections:list<array>,activeSection:string} */
+    private function wizardWriteSections(Paper $paper, array $ms, int $id): array
+    {
+        $sections = Db::name('mvp_sections')->where('manuscript_id', $id)->select()->toArray();
+        $snap = $paper->snapshot((int) $ms['pack_snapshot_id']);
+        $order = $snap['scenes'][$ms['scene_key']]['section_keys'] ?? [];
+        usort($sections, static function (array $a, array $b) use ($order): int {
+            $ia = array_search($a['section_key'], $order, true);
+            $ib = array_search($b['section_key'], $order, true);
+
+            return ($ia === false ? 999 : (int) $ia) <=> ($ib === false ? 999 : (int) $ib);
+        });
+        $active = (string) ($this->request->get('section', '') ?: ($sections[0]['section_key'] ?? ''));
+
+        return ['sections' => $sections, 'activeSection' => $active];
     }
 
     private function page(Paper $paper, array $ms, string $view, array $extra): void

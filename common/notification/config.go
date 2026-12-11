@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"github.com/qingpeng2016/fizzpay/common/dederi/logger"
-	"github.com/qingpeng2016/fizzpay/conf"
+	"github.com/qingpeng2016/ai-agent-paper/common/dederi/logger"
+	"github.com/qingpeng2016/ai-agent-paper/conf"
 	"go.uber.org/zap"
 )
 

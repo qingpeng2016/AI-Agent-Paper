@@ -3,74 +3,77 @@ package main
 import (
 	"context"
 	"flag"
-	"log"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
-	"github.com/qingpeng2016/fizzpay/application/openapi"
-	"github.com/qingpeng2016/fizzpay/conf"
-	mysqlclient "github.com/qingpeng2016/fizzpay/common/dederi/mysql"
+	bot "github.com/qingpeng2016/ai-agent-paper/application/bot"
+	"github.com/qingpeng2016/ai-agent-paper/boot"
+	"github.com/qingpeng2016/ai-agent-paper/common/constants"
+	"github.com/qingpeng2016/ai-agent-paper/common/dederi/logger"
+	"github.com/qingpeng2016/ai-agent-paper/common/notification"
+	"github.com/qingpeng2016/ai-agent-paper/conf"
+	"github.com/qingpeng2016/ai-agent-paper/interfaces/rest"
+
+	"go.uber.org/dig"
+	"go.uber.org/zap"
 )
-
-// statusRecorder captures the HTTP status for access logging.
-type statusRecorder struct {
-	http.ResponseWriter
-	status int
-}
-
-func (r *statusRecorder) WriteHeader(code int) {
-	r.status = code
-	r.ResponseWriter.WriteHeader(code)
-}
-
-func accessLog(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		start := time.Now()
-		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-		next.ServeHTTP(rec, req)
-		if req.URL.RawQuery != "" {
-			log.Printf("openapi access %s %s?%s -> %d (%s)",
-				req.Method, req.URL.Path, req.URL.RawQuery, rec.status, time.Since(start).Round(time.Millisecond))
-			return
-		}
-		log.Printf("openapi access %s %s -> %d (%s)",
-			req.Method, req.URL.Path, rec.status, time.Since(start).Round(time.Millisecond))
-	})
-}
 
 func main() {
 	flag.Parse()
+	time.Local = constants.AppLocation
+
+	container := boot.BuildContainer()
+
 	if conf.IsRunBot() {
-		log.Print("no background jobs configured")
-		return
-	}
-	cfg := conf.NewCfg()
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v1/test", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"ok","env":"` + conf.GetEnv() + `"}`))
-	})
-	if mysqlCfg := conf.GetMysqlMasterConf(); mysqlCfg != nil {
-		db := mysqlclient.NewDB(mysqlCfg)
-		openapi.Register(mux, db)
-		log.Printf("merchant OpenAPI mounted (env=%s)", conf.GetEnv())
+		var function any = func(entry *bot.Entry) error {
+			go func() {
+				if err := entry.Start(); err != nil {
+					notification.SendErrorLog(context.Background(), "bot start failed", zap.Error(err))
+				}
+			}()
+			return nil
+		}
+		if err := container.Invoke(function); err != nil {
+			notification.SendErrorLog(context.Background(), "run bot failed", zap.String("error", err.Error()))
+			panic(err)
+		}
 	} else {
-		log.Print("merchant OpenAPI skipped: mysql not configured")
+		var function any = func(router *rest.Router) {
+			router.Run(conf.GetServeConf())
+		}
+		if err := container.Invoke(function); err != nil {
+			notification.SendErrorLog(context.Background(), "run http server failed", zap.String("error", err.Error()))
+			panic(err)
+		}
 	}
-	server := &http.Server{Addr: cfg.ServerConf.Port, Handler: accessLog(mux), ReadHeaderTimeout: 5 * time.Second}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	go func() {
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = server.Shutdown(shutdown)
-	}()
-	log.Printf("listening on http://%s (merchant portal 联调经 PHP curl 转发到此地址)", cfg.ServerConf.Port)
-	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		log.Fatal(err)
+
+	gracefulExit(container)
+}
+
+func gracefulExit(container *dig.Container) {
+	signalChan := make(chan os.Signal, 1)
+	signal.Notify(signalChan, syscall.SIGINT, syscall.SIGTERM)
+	<-signalChan
+
+	logger.InfoZ(context.Background(), "graceful-shutdown-start")
+
+	if conf.IsRunBot() {
+		var function any = func(entry *bot.Entry) error {
+			return entry.Stop()
+		}
+		if err := container.Invoke(function); err != nil {
+			notification.SendErrorLog(context.Background(), "stop bot failed", zap.String("error", err.Error()))
+		}
+	} else {
+		var function any = func(router *rest.Router) {
+			router.Close()
+		}
+		if err := container.Invoke(function); err != nil {
+			notification.SendErrorLog(context.Background(), "stop http server failed", zap.String("error", err.Error()))
+		}
 	}
+
+	logger.InfoZ(context.Background(), "graceful-shutdown-completed")
 }
