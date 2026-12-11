@@ -122,6 +122,8 @@ async function onSubmit() {
     <p class="auth-foot">
       还没有账号？
       <RouterLink to="/register">免费注册</RouterLink>
+      <span style="margin: 0 8px; color: #cbd5e1">|</span>
+      <RouterLink to="/admin/login">超管后台入口</RouterLink>
     </p>
   </AuthShell>
 </template>

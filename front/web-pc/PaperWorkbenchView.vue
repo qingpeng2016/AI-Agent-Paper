@@ -28,7 +28,10 @@ import {
   type PaperManuscriptListResponse,
 } from '@/api/manuscripts'
 import { ElMessage, ElTooltip } from 'element-plus'
+import CommercialBillingModal from '@/components/paper/CommercialBillingModal.vue'
 import { paperConfirm } from '@/utils/paperDialog'
+
+const billingModalOpen = ref(false)
 import {
   DEFAULT_ENV_PREFERENCE,
   ENV_PREFERENCE_STORAGE_KEY,
@@ -69,6 +72,10 @@ import PaperInviteRebatePanel from './PaperInviteRebatePanel.vue'
 import PaperPersonalCenterPanel from './PaperPersonalCenterPanel.vue'
 import PaperEnvironmentPanel from './PaperEnvironmentPanel.vue'
 import PaperCourseReportPanel from './PaperCourseReportPanel.vue'
+import PaperReadingMatrixPanel from './PaperReadingMatrixPanel.vue'
+import PaperWritingStudioPanel from './PaperWritingStudioPanel.vue'
+import PaperRebuttalPanel from './PaperRebuttalPanel.vue'
+import PaperDataChartLabPanel from './PaperDataChartLabPanel.vue'
 import PaperSubmissionHubPanel from './PaperSubmissionHubPanel.vue'
 import PaperSelect from './PaperSelect.vue'
 import PaperMultiSelect from './PaperMultiSelect.vue'
@@ -178,6 +185,9 @@ const showGenericModuleLoading = computed(
     activeModule.value !== 'paper-writing' &&
     activeModule.value !== 'paper-submission' &&
     activeModule.value !== 'user-literature' &&
+    activeModule.value !== 'reading-matrix' &&
+    activeModule.value !== 'data-chart-lab' &&
+    activeModule.value !== 'rebuttal' &&
     activeModule.value !== 'figure-generation' &&
     activeModule.value !== 'course-report',
 )
@@ -772,6 +782,9 @@ const MANUSCRIPT_CONTEXT_MODULE_IDS = [
   'experiment-planning',
   'paper-writing',
   'paper-submission',
+  'rebuttal',
+  'reading-matrix',
+  'data-chart-lab',
 ] as const satisfies readonly PaperModuleId[]
 
 const showManuscriptContextInHeader = computed(() =>
@@ -828,7 +841,6 @@ function onEnvironmentSaved() {
 const SECONDARY_WORKFLOW_MODULES = [
   'literature-review',
   'experiment-planning',
-  'paper-writing',
 ] as const
 
 const isSecondaryWorkflowModule = computed(() =>
@@ -2533,6 +2545,15 @@ watch(
           <p class="paper-main-desc">{{ currentMeta.description }}</p>
         </div>
         <button
+          type="button"
+          class="paper-btn-secondary"
+          style="border-radius: 999px; border-color: #c7d2fe; background: #f5f3ff; color: #4338ca; font-weight: 600; margin-left: auto; margin-right: 10px"
+          @click="billingModalOpen = true"
+        >
+          💎 会员与算力
+        </button>
+        <CommercialBillingModal v-model="billingModalOpen" />
+        <button
           v-if="showPrimaryAction"
           type="button"
           class="paper-run-btn"
@@ -3166,6 +3187,34 @@ watch(
         :key="`environment-${moduleContentKey}`"
         :env-preference="envPreference"
         @environment-saved="onEnvironmentSaved"
+      />
+
+      <PaperWritingStudioPanel
+        v-else-if="activeModule === 'paper-writing'"
+        :key="`paper-writing-${moduleContentKey}`"
+        :manuscript-id="activeManuscriptId"
+        :manuscript-title="currentManuscript?.title ?? '未命名'"
+      />
+
+      <PaperRebuttalPanel
+        v-else-if="activeModule === 'rebuttal'"
+        :key="`rebuttal-${moduleContentKey}`"
+        :manuscript-id="activeManuscriptId"
+        :manuscript-title="currentManuscript?.title ?? '未命名'"
+      />
+
+      <PaperReadingMatrixPanel
+        v-else-if="activeModule === 'reading-matrix'"
+        :key="`reading-matrix-${moduleContentKey}`"
+        :active-manuscript-id="activeManuscriptId"
+        :manuscript-title="currentManuscript?.title ?? '未命名'"
+      />
+
+      <PaperDataChartLabPanel
+        v-else-if="activeModule === 'data-chart-lab'"
+        :key="`data-chart-lab-${moduleContentKey}`"
+        :manuscript-id="activeManuscriptId"
+        :manuscript-title="currentManuscript?.title ?? '未命名'"
       />
 
       <PaperCourseReportPanel

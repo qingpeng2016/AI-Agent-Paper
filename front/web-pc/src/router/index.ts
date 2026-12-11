@@ -13,7 +13,23 @@ const router = createRouter({
       children: [
         { path: 'login', name: 'login', component: () => import('@/views/LoginView.vue') },
         { path: 'register', name: 'register', component: () => import('@/views/RegisterView.vue') },
+        {
+          path: 'admin/login',
+          name: 'admin-login',
+          component: () => import('@/views/AdminLoginView.vue'),
+        },
       ],
+    },
+    {
+      path: '/admin',
+      name: 'admin-console',
+      component: () => import('@/views/AdminConsoleView.vue'),
+      meta: { requiresAdminAuth: true },
+    },
+    {
+      path: '/review/:token',
+      name: 'advisor-review',
+      component: () => import('@/views/AdvisorReviewView.vue'),
     },
     {
       path: '/workbench',

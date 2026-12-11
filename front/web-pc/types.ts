@@ -4,6 +4,9 @@ export type PaperModuleId =
   | 'experiment-planning'
   | 'paper-writing'
   | 'paper-submission'
+  | 'rebuttal'
+  | 'reading-matrix'
+  | 'data-chart-lab'
   | 'figure-generation'
   | 'user-literature'
   | 'my-manuscripts'
@@ -37,12 +40,27 @@ export const PAPER_MODULES: PaperModuleMeta[] = [
   {
     id: 'paper-writing',
     label: '论文写作',
-    description: '基于综述、实验方案与图表生成稿件正文（LaTeX/Markdown），对接写作与审计流程',
+    description: '分章撰写、AI 润色 Diff 审阅、左文右证引用插入、三门禁格式核对与 Markdown/LaTeX/BibTeX 导出',
   },
   {
     id: 'paper-submission',
     label: '论文投稿',
-    description: '选择目标 venue、绑定稿本与投稿包、记录提交与审稿修回（演示前端，接口待接）',
+    description: '选择目标会议/期刊、绑定稿本与投稿包、记录各轮投稿与审稿状态',
+  },
+  {
+    id: 'rebuttal',
+    label: '审稿修回',
+    description: '逐条拆解审稿人意见、AI 草拟学术回复、定位正文修改并导出 Response Letter',
+  },
+  {
+    id: 'reading-matrix',
+    label: '精读矩阵',
+    description: '多篇文献横向对比，支持 PDF 上传智能解析、BibTeX/RIS 批量导入、DOI 抓取与一键导出 BibTeX',
+  },
+  {
+    id: 'data-chart-lab',
+    label: '数据与出图',
+    description: '上传 CSV/TSV 实验数据，自动计算 Mean±SD 与显著性检验，一键生成学术三线表与 300-DPI 高清图',
   },
   {
     id: 'user-literature',
@@ -76,8 +94,8 @@ export const PAPER_MODULES: PaperModuleMeta[] = [
   },
   {
     id: 'course-report',
-    label: '课程汇报',
-    description: '课程作业与汇报材料：大纲、幻灯片与讲稿（演示占位）',
+    label: '组会与汇报',
+    description: '每周组会、论文精读、开题/中期/毕业答辩与课程汇报 PPT 大纲及讲稿工作台',
   },
 ]
 
@@ -104,22 +122,23 @@ export const PAPER_MODULE_GROUPS: PaperModuleGroup[] = [
       'experiment-planning',
       'paper-writing',
       'paper-submission',
+      'rebuttal',
     ],
   },
   {
     id: 'writing',
     label: '论文与数据',
-    moduleIds: ['my-manuscripts', 'user-literature', 'figure-generation'],
+    moduleIds: ['my-manuscripts', 'user-literature', 'reading-matrix', 'data-chart-lab', 'figure-generation'],
   },
   {
     id: 'course-presentation',
-    label: '课程与汇报',
+    label: '组会与汇报',
     moduleIds: ['course-report'],
   },
   {
     id: 'resources',
-    label: '账户与返利',
-    moduleIds: ['environment', 'invite-rebate', 'personal-center'],
+    label: '账户与配置',
+    moduleIds: ['environment', 'personal-center', 'invite-rebate'],
   },
 ]
 

@@ -30,6 +30,9 @@ type Router struct {
 	paperUserLiteratureHandler   *handler.PaperUserLiteratureHandler
 	paperFigureHandler                 *handler.PaperFigureHandler
 	paperManuscriptSubmissionHandler   *handler.PaperManuscriptSubmissionHandler
+	paperGraduateHandler               *handler.PaperGraduateHandler
+	paperProHandler                    *handler.PaperProHandler
+	adminHandler                       *handler.AdminHandler
 }
 
 func NewRouter(
@@ -46,6 +49,9 @@ func NewRouter(
 	paperUserLiteratureHandler *handler.PaperUserLiteratureHandler,
 	paperFigureHandler *handler.PaperFigureHandler,
 	paperManuscriptSubmissionHandler *handler.PaperManuscriptSubmissionHandler,
+	paperGraduateHandler *handler.PaperGraduateHandler,
+	paperProHandler *handler.PaperProHandler,
+	adminHandler *handler.AdminHandler,
 ) *Router {
 	return &Router{
 		setting:                      setting,
@@ -61,6 +67,9 @@ func NewRouter(
 		paperUserLiteratureHandler:   paperUserLiteratureHandler,
 		paperFigureHandler:                 paperFigureHandler,
 		paperManuscriptSubmissionHandler:   paperManuscriptSubmissionHandler,
+		paperGraduateHandler:               paperGraduateHandler,
+		paperProHandler:                    paperProHandler,
+		adminHandler:                       adminHandler,
 	}
 }
 
@@ -125,6 +134,124 @@ func (r *Router) setupRouters() *gin.Engine {
 		paperAuth.PUT("/manuscript-submissions/revision", r.paperManuscriptSubmissionHandler.PutManuscriptSubmissionRevision)
 		paperAuth.POST("/manuscript-submissions/mark-resubmitted", r.paperManuscriptSubmissionHandler.PostMarkManuscriptSubmissionResubmitted)
 		paperAuth.POST("/manuscript-submissions/upload-main-pdf", r.paperManuscriptSubmissionHandler.PostUploadManuscriptSubmissionPDF)
+
+		// 研究生核心能力：精读矩阵 / 论文分章写作与核对导出 / 审稿修回 Rebuttal / 组会与课程汇报
+		paperAuth.GET("/reading-matrix", r.paperGraduateHandler.ListReadingMatrix)
+		paperAuth.POST("/reading-matrix", r.paperGraduateHandler.CreateReadingMatrix)
+		paperAuth.PUT("/reading-matrix/:id", r.paperGraduateHandler.UpdateReadingMatrix)
+		paperAuth.DELETE("/reading-matrix/:id", r.paperGraduateHandler.DeleteReadingMatrix)
+		paperAuth.POST("/reading-matrix/auto-extract", r.paperGraduateHandler.AutoExtractReadingMatrix)
+		paperAuth.GET("/reading-matrix/bibtex", r.paperGraduateHandler.ExportReadingMatrixBibtex)
+
+		paperAuth.GET("/writing/sections", r.paperGraduateHandler.ListWritingSections)
+		paperAuth.PUT("/writing/sections/:id", r.paperGraduateHandler.SaveWritingSection)
+		paperAuth.POST("/writing/sections/:id/polish", r.paperGraduateHandler.PolishWritingSection)
+		paperAuth.POST("/writing/sections/:id/polish-stream", r.paperGraduateHandler.PolishWritingSectionStream)
+		paperAuth.POST("/writing/sections/:id/diff", r.paperGraduateHandler.ResolveSectionDiff)
+		paperAuth.GET("/writing/disclosure", r.paperGraduateHandler.GetAIDisclosure)
+		paperAuth.GET("/writing/templates", r.paperGraduateHandler.ListFormatTemplates)
+		paperAuth.POST("/writing/audit", r.paperGraduateHandler.RunManuscriptAudit)
+		paperAuth.GET("/writing/audit/latest", r.paperGraduateHandler.LatestManuscriptAudit)
+		paperAuth.GET("/writing/export", r.paperGraduateHandler.ExportManuscript)
+
+		paperAuth.GET("/rebuttals", r.paperGraduateHandler.ListRebuttals)
+		paperAuth.POST("/rebuttals", r.paperGraduateHandler.CreateRebuttal)
+		paperAuth.PUT("/rebuttals/:id", r.paperGraduateHandler.UpdateRebuttal)
+		paperAuth.DELETE("/rebuttals/:id", r.paperGraduateHandler.DeleteRebuttal)
+		paperAuth.POST("/rebuttals/:id/draft", r.paperGraduateHandler.DraftRebuttalResponse)
+		paperAuth.GET("/rebuttals/export", r.paperGraduateHandler.ExportRebuttalLetter)
+
+		paperAuth.GET("/course-reports", r.paperGraduateHandler.ListCourseReports)
+		paperAuth.POST("/course-reports", r.paperGraduateHandler.CreateCourseReport)
+		paperAuth.PUT("/course-reports/:id", r.paperGraduateHandler.UpdateCourseReport)
+		paperAuth.DELETE("/course-reports/:id", r.paperGraduateHandler.DeleteCourseReport)
+		paperAuth.GET("/course-reports/:id/export", r.paperGraduateHandler.ExportCourseReport)
+
+		// 研究生进阶刚需：PDF/BibTeX/DOI 导入、实验数据三线表与学术出图、导师批注分享
+		paperAuth.POST("/reading-matrix/import-bibtex", r.paperProHandler.ImportBibTeXOrRIS)
+		paperAuth.POST("/reading-matrix/import-doi", r.paperProHandler.ImportByDOI)
+		paperAuth.POST("/reading-matrix/import-pdf", r.paperProHandler.ImportPDF)
+		paperAuth.POST("/data-charts/preview", r.paperProHandler.PreviewDataChart)
+		paperAuth.GET("/data-charts", r.paperProHandler.ListDataCharts)
+		paperAuth.POST("/data-charts", r.paperProHandler.CreateDataChart)
+		paperAuth.DELETE("/data-charts/:id", r.paperProHandler.DeleteDataChart)
+		paperAuth.GET("/advisor-reviews", r.paperProHandler.ListAdvisorReviews)
+		paperAuth.POST("/advisor-reviews", r.paperProHandler.CreateAdvisorReview)
+		paperAuth.PUT("/advisor-comments/:id/resolve", r.paperProHandler.ResolveAdvisorComment)
+
+		// 热插拔 Agent + Skills 运行时接口（支持调用独立只读核对 Agent）
+		paperAuth.GET("/agent/catalog", r.paperGraduateHandler.ListAgentCatalog)
+		paperAuth.POST("/agent/run", r.paperGraduateHandler.RunAgentSkill)
+
+		// 商业化收银台：套餐、配额、下单支付、消费账单
+		paperAuth.GET("/commercial/overview", r.paperGraduateHandler.GetCommercialOverview)
+		paperAuth.POST("/commercial/orders", r.paperGraduateHandler.CreateCommercialOrder)
+		paperAuth.POST("/commercial/orders/:id/pay", r.paperGraduateHandler.PayCommercialOrder)
+	}
+
+	// 导师/同门免登录批注链接（token 校验）
+	v1.GET("/public/review/:token", r.paperProHandler.GetPublicAdvisorReview)
+	v1.POST("/public/review/:token/comments", r.paperProHandler.PostPublicAdvisorComment)
+
+	// 超管后台认证与运营接口
+	v1.POST("/admin/login", r.adminHandler.Login)
+	adminAuth := engine.Group("/api/v1/admin", ginMiddleware.RequireAdminAuth)
+	{
+		adminAuth.GET("/me", r.adminHandler.Me)
+		adminAuth.GET("/dashboard", r.adminHandler.Dashboard)
+		adminAuth.GET("/users", r.adminHandler.ListUsers)
+		adminAuth.PUT("/users/:id/status", r.adminHandler.UpdateUserStatus)
+		adminAuth.POST("/users/:id/wallet", r.adminHandler.AdjustUserWallet)
+		adminAuth.GET("/manuscripts", r.adminHandler.ListAllManuscripts)
+		adminAuth.GET("/audit-reports", r.adminHandler.ListAllAuditReports)
+		adminAuth.GET("/disciplines", r.adminHandler.ListDisciplines)
+		adminAuth.POST("/disciplines", r.adminHandler.SaveDiscipline)
+		adminAuth.DELETE("/disciplines/:id", r.adminHandler.DeleteDiscipline)
+		adminAuth.GET("/venues", r.adminHandler.ListVenues)
+		adminAuth.POST("/venues", r.adminHandler.SaveVenue)
+		adminAuth.DELETE("/venues/:id", r.adminHandler.DeleteVenue)
+		adminAuth.GET("/format-templates", r.adminHandler.ListFormatTemplates)
+		adminAuth.POST("/format-templates", r.adminHandler.SaveFormatTemplate)
+		adminAuth.DELETE("/format-templates/:id", r.adminHandler.DeleteFormatTemplate)
+		adminAuth.POST("/format-templates/:id/upload-docx", r.adminHandler.UploadFormatTemplateDocx)
+		// 商业化收银、套餐、支付通道、按次定价与订单管理
+		adminAuth.GET("/commercial/overview", r.adminHandler.GetCommercialOverview)
+		adminAuth.POST("/commercial/plans", r.adminHandler.SaveCommercialPlan)
+		adminAuth.DELETE("/commercial/plans/:id", r.adminHandler.DeleteCommercialPlan)
+		adminAuth.PUT("/commercial/payment-channels/:code", r.adminHandler.UpdatePaymentChannel)
+		adminAuth.PUT("/commercial/pricing-rules/:action_code", r.adminHandler.UpdatePricingRule)
+		adminAuth.POST("/commercial/orders/:id/confirm", r.adminHandler.ConfirmOrderAdmin)
+		adminAuth.POST("/commercial/orders/:id/refund", r.adminHandler.RefundOrderAdmin)
+		adminAuth.GET("/llm-models", r.adminHandler.ListLLMModels)
+		adminAuth.POST("/llm-models", r.adminHandler.SaveLLMModel)
+		adminAuth.DELETE("/llm-models/:id", r.adminHandler.DeleteLLMModel)
+		adminAuth.POST("/llm-models/:id/test", r.adminHandler.TestLLMModel)
+		adminAuth.GET("/llm-routing", r.adminHandler.ListLLMRouting)
+		adminAuth.PUT("/llm-routing/:scene_code", r.adminHandler.UpdateLLMRouting)
+		adminAuth.GET("/strategy-routes", r.adminHandler.ListStrategyRoutes)
+		adminAuth.PUT("/strategy-routes", r.adminHandler.SaveStrategyRoute)
+		adminAuth.GET("/llm-logs", r.adminHandler.ListLLMLogs)
+		// 热插拔 Agent + Skills 控制平面
+		adminAuth.GET("/agents", r.adminHandler.ListAgents)
+		adminAuth.POST("/agents", r.adminHandler.SaveAgent)
+		adminAuth.DELETE("/agents/:id", r.adminHandler.DeleteAgent)
+		adminAuth.PUT("/agents/:id/skills", r.adminHandler.UpdateAgentSkills)
+		adminAuth.POST("/agents/:id/test", r.adminHandler.TestAgentSkill)
+		adminAuth.GET("/skills", r.adminHandler.ListSkills)
+		adminAuth.POST("/skills", r.adminHandler.SaveSkill)
+		adminAuth.DELETE("/skills/:id", r.adminHandler.DeleteSkill)
+		adminAuth.POST("/skills/sync-disk", r.adminHandler.SyncDiskSkills)
+		adminAuth.POST("/skills/import-url", r.adminHandler.ImportSkillFromURLOrText)
+		adminAuth.GET("/agent-runs", r.adminHandler.ListAgentRuns)
+		adminAuth.GET("/literature-platforms", r.adminHandler.ListLiteraturePlatforms)
+		adminAuth.PUT("/literature-platforms/:id", r.adminHandler.UpdateLiteraturePlatform)
+		adminAuth.GET("/bot-schedules", r.adminHandler.ListBotSchedules)
+		adminAuth.PUT("/bot-schedules/:id", r.adminHandler.UpdateBotSchedule)
+		adminAuth.GET("/settings", r.adminHandler.ListSettings)
+		adminAuth.PUT("/settings", r.adminHandler.UpdateSettings)
+		adminAuth.GET("/admins", r.adminHandler.ListAdminUsers)
+		adminAuth.POST("/admins", r.adminHandler.CreateAdminUser)
+		adminAuth.PUT("/admins/:id/status", r.adminHandler.UpdateAdminUserStatus)
 	}
 
 	userAuth := engine.Group("/api/v1", ginMiddleware.RequireAuth)

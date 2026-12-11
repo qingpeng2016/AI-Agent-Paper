@@ -41,6 +41,23 @@ defineProps<{
       <path d="M22 2 11 13" />
       <path d="M22 2 15 22l-4-9-9-4 20-7z" />
     </template>
+    <!-- 审稿修回：对话回复 -->
+    <template v-else-if="moduleId === 'rebuttal'">
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+      <path d="M8 9h8M8 13h5" opacity="0.65" />
+    </template>
+    <!-- 精读矩阵：表格对比 -->
+    <template v-else-if="moduleId === 'reading-matrix'">
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M3 10h18M9 4v16M15 10v10" />
+    </template>
+    <!-- 数据与出图：统计柱状图 -->
+    <template v-else-if="moduleId === 'data-chart-lab'">
+      <path d="M3 3v18h18" />
+      <rect x="7" y="12" width="3" height="6" rx="0.5" />
+      <rect x="12" y="8" width="3" height="10" rx="0.5" />
+      <rect x="17" y="5" width="3" height="13" rx="0.5" />
+    </template>
     <!-- 文献管理：书页 -->
     <template v-else-if="moduleId === 'user-literature'">
       <path d="M6 4h8a2 2 0 0 1 2 2v14a1 1 0 0 0-1-1H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" />
