@@ -148,6 +148,8 @@ func (r *Router) setupRouters() *gin.Engine {
 		paperAuth.POST("/writing/sections/:id/polish", r.paperGraduateHandler.PolishWritingSection)
 		paperAuth.POST("/writing/sections/:id/polish-stream", r.paperGraduateHandler.PolishWritingSectionStream)
 		paperAuth.POST("/writing/sections/:id/diff", r.paperGraduateHandler.ResolveSectionDiff)
+		paperAuth.GET("/writing/sections/:id/versions", r.paperGraduateHandler.ListSectionVersions)
+		paperAuth.POST("/writing/sections/:id/versions/:vid/restore", r.paperGraduateHandler.RestoreSectionVersion)
 		paperAuth.GET("/writing/disclosure", r.paperGraduateHandler.GetAIDisclosure)
 		paperAuth.GET("/writing/templates", r.paperGraduateHandler.ListFormatTemplates)
 		paperAuth.POST("/writing/audit", r.paperGraduateHandler.RunManuscriptAudit)
@@ -171,6 +173,12 @@ func (r *Router) setupRouters() *gin.Engine {
 		paperAuth.POST("/reading-matrix/import-bibtex", r.paperProHandler.ImportBibTeXOrRIS)
 		paperAuth.POST("/reading-matrix/import-doi", r.paperProHandler.ImportByDOI)
 		paperAuth.POST("/reading-matrix/import-pdf", r.paperProHandler.ImportPDF)
+		paperAuth.POST("/reading-matrix/import-zotero", r.paperProHandler.ImportFromZotero)
+		paperAuth.GET("/reading-matrix/:id/pdf", r.paperProHandler.ServeReadingMatrixPDF)
+
+		// 长链路异步自主科研流水线（Async Job Runner）
+		paperAuth.POST("/jobs/start", r.paperGraduateHandler.StartAsyncPipeline)
+		paperAuth.GET("/jobs", r.paperGraduateHandler.ListAsyncJobs)
 		paperAuth.POST("/data-charts/preview", r.paperProHandler.PreviewDataChart)
 		paperAuth.GET("/data-charts", r.paperProHandler.ListDataCharts)
 		paperAuth.POST("/data-charts", r.paperProHandler.CreateDataChart)
@@ -192,6 +200,8 @@ func (r *Router) setupRouters() *gin.Engine {
 	// 导师/同门免登录批注链接（token 校验）
 	v1.GET("/public/review/:token", r.paperProHandler.GetPublicAdvisorReview)
 	v1.POST("/public/review/:token/comments", r.paperProHandler.PostPublicAdvisorComment)
+	// 正式支付渠道异步回调（微信 / 支付宝 / Stripe）
+	v1.POST("/commercial/notify/:channel", r.paperGraduateHandler.PaymentWebhookNotify)
 
 	// 超管后台认证与运营接口
 	v1.POST("/admin/login", r.adminHandler.Login)

@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
+	"github.com/qingpeng2016/ai-agent-paper/common/academic"
 	"github.com/qingpeng2016/ai-agent-paper/common/agentruntime"
 	"github.com/qingpeng2016/ai-agent-paper/common/billing"
 	"github.com/qingpeng2016/ai-agent-paper/common/dederi/gin/middleware"
@@ -175,6 +176,8 @@ type readingMatrixRow struct {
 	Limitations      string    `gorm:"column:limitations" json:"limitations"`
 	QuotableExcerpt  string    `gorm:"column:quotable_excerpt" json:"quotable_excerpt"`
 	Tags             string    `gorm:"column:tags" json:"tags"`
+	PDFFilePath      string    `gorm:"column:pdf_file_path" json:"pdf_file_path"`
+	SourcePage       int       `gorm:"column:source_page" json:"source_page"`
 	Locked           bool      `gorm:"column:locked" json:"locked"`
 	CreatedAt        time.Time `gorm:"column:created_at" json:"created_at"`
 	UpdatedAt        time.Time `gorm:"column:updated_at" json:"updated_at"`
@@ -583,6 +586,7 @@ func (h *PaperGraduateHandler) SaveWritingSection(c *gin.Context) {
 		return
 	}
 	_ = h.db.First(&sec, sec.ID)
+	snapshotSectionVersion(h.db, sec, "手工保存章节")
 	h.syncManuscriptWordCount(uid, sec.ManuscriptID)
 	okJSON(c, sec)
 }
@@ -790,12 +794,16 @@ func (h *PaperGraduateHandler) ResolveSectionDiff(c *gin.Context) {
 		"last_diff_after":       "",
 	}
 	if req.Action == "accept" && sec.LastDiffAfter != "" {
+		snapshotSectionVersion(h.db, sec, "采纳 AI 改稿 Diff 前自动备份")
 		updates["body_md"] = sec.LastDiffAfter
 		updates["word_count"] = countTextLength(sec.LastDiffAfter)
 		updates["status"] = "draft"
 	}
 	_ = h.db.Model(&sec).Updates(updates)
 	_ = h.db.First(&sec, sec.ID)
+	if req.Action == "accept" {
+		snapshotSectionVersion(h.db, sec, "采纳 AI 改稿 Diff")
+	}
 	h.syncManuscriptWordCount(uid, sec.ManuscriptID)
 	okJSON(c, sec)
 }
@@ -1028,8 +1036,7 @@ func (h *PaperGraduateHandler) ExportManuscript(c *gin.Context) {
 		_ = h.db.Where("user_id = ? AND (manuscript_id = ? OR manuscript_id = 0)", uid, msID).Order("id ASC").Find(&matRows).Error
 		refs := make([]string, 0, len(matRows))
 		for _, m := range matRows {
-			ref := fmt.Sprintf("%s. %s. [%s]", m.AuthorsYear, m.PaperTitle, m.BibtexKey)
-			refs = append(refs, strings.TrimSpace(ref))
+			refs = append(refs, academic.FormatGBT7714(m.AuthorsYear, m.PaperTitle, m.Tags, m.BibtexKey))
 		}
 		docSecs := make([]ooxml.DocxSection, 0, len(sections)+1)
 		for _, s := range sections {
@@ -1049,6 +1056,7 @@ func (h *PaperGraduateHandler) ExportManuscript(c *gin.Context) {
 			Subtitle:   subtitle,
 			Sections:   docSecs,
 			References: refs,
+			Charts:     buildChartsForDocx(h.db, uid, msID),
 		}
 		data, err := ooxml.BuildDocxFromTemplate(masterDocxPath, doc)
 		if err != nil {

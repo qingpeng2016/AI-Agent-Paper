@@ -3,12 +3,15 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   advisorReviewApi,
+  asyncJobApi,
+  dataChartApi,
   readingMatrixApi,
   writingStudioApi,
   type AdvisorCommentItem,
   type AdvisorReviewItem,
   type AuditIssueItem,
   type AuditReportItem,
+  type DataChartItem,
   type FormatTemplateItem,
   type ReadingMatrixItem,
   type WritingSectionItem,
@@ -46,6 +49,16 @@ const includeDisclosureOnExport = ref(true)
 const disclosureDialogOpen = ref(false)
 const disclosureLoading = ref(false)
 const disclosureData = ref<{ disclosure_cn: string; disclosure_en: string; meta?: any } | null>(null)
+const savedCharts = ref<DataChartItem[]>([])
+const chartPickerOpen = ref(false)
+const versionsDrawerOpen = ref(false)
+const versionsLoading = ref(false)
+const sectionVersions = ref<any[]>([])
+const jobsDrawerOpen = ref(false)
+const jobsLoading = ref(false)
+const startingJob = ref(false)
+const asyncJobs = ref<any[]>([])
+let jobPollTimer: ReturnType<typeof setInterval> | null = null
 const lastLlmBadge = ref('')
 
 const activeSection = computed(() => sections.value.find((s) => s.id === activeSectionId.value) ?? null)
@@ -217,6 +230,99 @@ function copyDisclosure(text: string) {
   ElMessage.success('已复制 AI 辅助科研透明披露声明')
 }
 
+async function openChartPicker() {
+  chartPickerOpen.value = true
+  if (!props.manuscriptId) return
+  try {
+    const res = await dataChartApi.list(props.manuscriptId)
+    savedCharts.value = res.items || []
+  } catch {
+    savedCharts.value = []
+  }
+}
+
+function insertChartIntoDraft(chart: DataChartItem) {
+  const snippet = `\n\n[[chart:${chart.id}]]\n\n`
+  draftBody.value = draftBody.value ? `${draftBody.value.trimEnd()}${snippet}` : `[[chart:${chart.id}]]`
+  chartPickerOpen.value = false
+  ElMessage.success(`已插入图表占位符 [[chart:${chart.id}]]（导出 Word 自动内嵌高清图与三线表）`)
+}
+
+function insertEquationTemplate() {
+  const eq = `\n\n$$\\mathcal{L}_{\\text{total}} = \\mathcal{L}_{\\text{task}} + \\lambda \\cdot \\mathcal{L}_{\\text{evidence}}$$\n\n`
+  draftBody.value = draftBody.value ? `${draftBody.value.trimEnd()}${eq}` : eq.trim()
+  chartPickerOpen.value = false
+  ElMessage.success('已插入标准编号数学公式块（导出 Word 自动居中编号）')
+}
+
+async function openVersionsDrawer() {
+  if (!activeSection.value) return
+  versionsDrawerOpen.value = true
+  versionsLoading.value = true
+  try {
+    const res = await writingStudioApi.listVersions(activeSection.value.id)
+    sectionVersions.value = res.items || []
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '加载版本历史失败')
+  } finally {
+    versionsLoading.value = false
+  }
+}
+
+async function restoreSectionVersion(ver: any) {
+  if (!activeSection.value) return
+  try {
+    const updated = await writingStudioApi.restoreVersion(activeSection.value.id, ver.id)
+    const idx = sections.value.findIndex((s) => s.id === updated.id)
+    if (idx >= 0) sections.value[idx] = updated
+    draftBody.value = updated.body_md || ''
+    ElMessage.success(`已安全回滚至版本 v${ver.version_no}（回滚前正文已自动备份）`)
+    versionsDrawerOpen.value = false
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '回滚失败')
+  }
+}
+
+async function loadAsyncJobs() {
+  if (!props.manuscriptId) return
+  jobsLoading.value = true
+  try {
+    const res = await asyncJobApi.listJobs(props.manuscriptId)
+    asyncJobs.value = res.items || []
+    const hasRunning = asyncJobs.value.some((j) => j.status === 'running' || j.status === 'queued')
+    if (!hasRunning && jobPollTimer) {
+      clearInterval(jobPollTimer)
+      jobPollTimer = null
+      await loadAll()
+    }
+  } finally {
+    jobsLoading.value = false
+  }
+}
+
+async function openJobsDrawer() {
+  jobsDrawerOpen.value = true
+  await loadAsyncJobs()
+}
+
+async function startDeepPipeline() {
+  if (!props.manuscriptId) return
+  startingJob.value = true
+  try {
+    await asyncJobApi.startPipeline({ manuscript_id: Number(props.manuscriptId), job_type: 'deep_review_pipeline' })
+    ElMessage.success('已启动长链路自主科研流水线（后台依次执行：精读综合 → 写综述 → 去AI味 → 独立核对）')
+    jobsDrawerOpen.value = true
+    await loadAsyncJobs()
+    if (!jobPollTimer) {
+      jobPollTimer = setInterval(() => void loadAsyncJobs(), 1800)
+    }
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '启动流水线失败')
+  } finally {
+    startingJob.value = false
+  }
+}
+
 async function onResolveDiff(action: 'accept' | 'reject') {
   if (!activeSection.value) return
   try {
@@ -350,6 +456,9 @@ onMounted(() => void loadAll())
           <button type="button" class="paper-btn-primary" :disabled="auditing || !manuscriptId" @click="onRunAudit">
             {{ auditing ? '核对中…' : '运行三门禁核对' }}
           </button>
+          <button type="button" class="paper-btn-secondary" :disabled="startingJob || !manuscriptId" @click="openJobsDrawer">
+            🚀 自主流水线
+          </button>
           <button type="button" class="paper-btn-secondary" :disabled="!manuscriptId" @click="onExport('docx')">导出 Word (.docx)</button>
           <button type="button" class="paper-btn-secondary" :disabled="!manuscriptId" @click="onExport('md')">导出 Markdown</button>
           <button type="button" class="paper-btn-secondary" :disabled="!manuscriptId" @click="onExport('tex')">导出 LaTeX</button>
@@ -430,6 +539,8 @@ onMounted(() => void loadAll())
             <span class="ws-editor-count">当前约 {{ draftBody.replace(/\s+/g, '').length }} 字</span>
           </div>
           <div class="ws-editor-actions">
+            <button type="button" class="paper-btn-secondary" @click="openChartPicker">📊 插入图表/公式</button>
+            <button type="button" class="paper-btn-secondary" @click="openVersionsDrawer">🕒 版本历史</button>
             <button type="button" class="paper-btn-secondary" :disabled="saving" @click="onSaveSection('draft')">保存草稿</button>
             <button type="button" class="paper-btn-primary" :disabled="saving" @click="onSaveSection('done')">标记本章定稿</button>
           </div>
@@ -603,6 +714,85 @@ onMounted(() => void loadAll())
         <el-button type="primary" @click="onExport('docx')">立即导出含披露声明的 Word (.docx)</el-button>
       </template>
     </el-dialog>
+
+    <!-- 弹窗：插入实验图表（Word 内嵌真图+三线表）与编号公式 -->
+    <el-dialog v-model="chartPickerOpen" title="📊 插入实验图表（内嵌进 Word）与标准数学公式" width="580px">
+      <div style="display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; justify-content: space-between; align-items: center; background: #f5f3ff; padding: 10px 14px; border-radius: 10px">
+          <span style="font-size: 13px; color: #312e81">插入居中自动编号公式块（导出 Word 自动格式化为 Cambria Math）</span>
+          <el-button size="small" type="primary" @click="insertEquationTemplate">+ 插入公式 $$...$$</el-button>
+        </div>
+        <h4 style="margin: 4px 0 0; font-size: 13.5px; color: #1e1b4b">已保存的实验数据图表（点击插入 [[chart:ID]]）</h4>
+        <div v-if="!savedCharts.length" style="font-size: 12.5px; color: #94a3b8; padding: 12px 0">
+          暂无已保存图表，请先到左侧「实验数据与图表」上传 CSV 并保存统计图表。
+        </div>
+        <div
+          v-for="ch in savedCharts"
+          :key="ch.id"
+          style="display: flex; justify-content: space-between; align-items: center; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px"
+        >
+          <div>
+            <strong style="font-size: 13.5px; color: #1e1b4b">{{ ch.title }}</strong>
+            <div style="font-size: 12px; color: #64748b">图表 ID: {{ ch.id }} · 导出 Word 自动内嵌高清 PNG 图 + 三线表</div>
+          </div>
+          <el-button size="small" type="primary" plain @click="insertChartIntoDraft(ch)">插入正文</el-button>
+        </div>
+      </div>
+    </el-dialog>
+
+    <!-- 抽屉：章节历史版本快照与一键回滚 -->
+    <el-drawer v-model="versionsDrawerOpen" title="🕒 章节历史版本快照与安全回滚" size="460px">
+      <div v-loading="versionsLoading" style="display: flex; flex-direction: column; gap: 10px">
+        <div v-if="!sectionVersions.length" style="font-size: 13px; color: #94a3b8">
+          暂无历史版本，每次点击「保存草稿」或「采纳 Diff」都会自动生成安全快照。
+        </div>
+        <div
+          v-for="v in sectionVersions"
+          :key="v.id"
+          style="border: 1px solid #e0e7ff; border-radius: 12px; padding: 12px; background: #faf8ff"
+        >
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px">
+            <strong style="color: #312e81">版本 v{{ v.version_no }} · {{ v.word_count }} 字</strong>
+            <el-button size="small" type="primary" plain @click="restoreSectionVersion(v)">回滚到此版本</el-button>
+          </div>
+          <div style="font-size: 12px; color: #64748b; margin-bottom: 6px">{{ v.note }} · {{ String(v.created_at || '').replace('T', ' ').slice(0, 19) }}</div>
+          <pre style="white-space: pre-wrap; max-height: 110px; overflow: hidden; margin: 0; font-size: 12px; color: #334155; background: #fff; padding: 8px; border-radius: 8px">{{ v.body_md }}</pre>
+        </div>
+      </div>
+    </el-drawer>
+
+    <!-- 抽屉：长链路异步自主科研流水线 -->
+    <el-drawer v-model="jobsDrawerOpen" title="🚀 长链路异步自主科研流水线（Multi-Skill Pipeline）" size="520px">
+      <div style="display: flex; flex-direction: column; gap: 14px">
+        <div style="background: linear-gradient(135deg, #eef2ff, #f5f3ff); border: 1px solid #c7d2fe; border-radius: 12px; padding: 14px">
+          <div style="font-size: 13.5px; font-weight: 700; color: #1e1b4b; margin-bottom: 6px">一键后台自主编排 4 个热插拔 Skill</div>
+          <p style="margin: 0 0 10px; font-size: 12.5px; color: #475569; line-height: 1.5">
+            后台异步依次执行：<code>literature.matrix</code> → <code>review.write</code> → <code>write.humanize</code> → <code>verifier_agent:gate.evidence</code>，完成后自动写入「相关工作」Diff 审阅区。
+          </p>
+          <el-button type="primary" :loading="startingJob" @click="startDeepPipeline">
+            ▶ 立即启动长链路自主流水线
+          </el-button>
+        </div>
+
+        <div v-loading="jobsLoading" style="display: flex; flex-direction: column; gap: 10px">
+          <div v-if="!asyncJobs.length" style="font-size: 12.5px; color: #94a3b8">暂无异步任务记录</div>
+          <div
+            v-for="job in asyncJobs"
+            :key="job.id"
+            style="border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; background: #fff"
+          >
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px">
+              <strong style="font-size: 13px; color: #1e1b4b">#{{ job.id }} {{ job.title }}</strong>
+              <el-tag size="small" :type="job.status === 'completed' ? 'success' : job.status === 'failed' ? 'danger' : 'warning'">
+                {{ job.status }}
+              </el-tag>
+            </div>
+            <el-progress :percentage="job.progress" :status="job.status === 'completed' ? 'success' : undefined" style="margin-bottom: 6px" />
+            <div style="font-size: 12px; color: #475569">{{ job.current_step }}</div>
+          </div>
+        </div>
+      </div>
+    </el-drawer>
   </section>
 </template>
 

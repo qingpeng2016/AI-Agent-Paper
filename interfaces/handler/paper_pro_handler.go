@@ -9,6 +9,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -50,15 +51,9 @@ func (h *PaperProHandler) ImportBibTeXOrRIS(c *gin.Context) {
 		return
 	}
 
-	var parsed []academic.ImportedPaper
-	if strings.Contains(req.RawText, "@") && strings.Contains(req.RawText, "{") {
-		parsed = academic.ParseBibTeX(req.RawText)
-	}
-	if len(parsed) == 0 && strings.Contains(req.RawText, "TY  -") {
-		parsed = academic.ParseRIS(req.RawText)
-	}
+	parsed := academic.ParseAnyCitations(req.RawText)
 	if len(parsed) == 0 {
-		errJSON(c, http.StatusBadRequest, "未能识别有效 BibTeX 或 RIS 条目，请检查格式（例如 @article{key, title={...}}）")
+		errJSON(c, http.StatusBadRequest, "未能识别有效 BibTeX / RIS / 知网(NoteExpress·RefWorks·EndNote) 题录，请检查格式")
 		return
 	}
 
@@ -240,6 +235,19 @@ func (h *PaperProHandler) ImportPDF(c *gin.Context) {
 	if err := h.db.Create(&row).Error; err != nil {
 		errJSON(c, http.StatusInternalServerError, err.Error())
 		return
+	}
+	wd, _ := os.Getwd()
+	pdfDir := filepath.Join(wd, "storage", "pdfs")
+	if os.MkdirAll(pdfDir, 0o755) == nil {
+		relPDF := filepath.Join("storage", "pdfs", fmt.Sprintf("rm_%d.pdf", row.ID))
+		if os.WriteFile(filepath.Join(wd, relPDF), pdfBytes, 0o644) == nil {
+			row.PDFFilePath = relPDF
+			row.SourcePage = 1
+			h.db.Table("paper_reading_matrix").Where("id = ?", row.ID).Updates(map[string]any{
+				"pdf_file_path": relPDF,
+				"source_page":   1,
+			})
+		}
 	}
 	okJSON(c, gin.H{
 		"item":          row,

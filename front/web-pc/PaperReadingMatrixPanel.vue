@@ -226,6 +226,96 @@ function copyCiteKey(key: string) {
   ElMessage.success(`已复制引用键 [@${key}]`)
 }
 
+// ---------- Zotero 1-Click Cloud Sync ----------
+const zoteroDialogOpen = ref(false)
+const zoteroSyncing = ref(false)
+const zoteroForm = reactive({
+  zotero_user_id: '',
+  api_key: '',
+  collection_key: '',
+  limit: 20,
+})
+
+async function onSyncZotero() {
+  if (!zoteroForm.zotero_user_id.trim()) {
+    ElMessage.warning('请填写 Zotero User ID')
+    return
+  }
+  zoteroSyncing.value = true
+  try {
+    const res = await readingMatrixApi.importZotero({
+      manuscript_id: props.activeManuscriptId ? Number(props.activeManuscriptId) : 0,
+      zotero_user_id: zoteroForm.zotero_user_id.trim(),
+      api_key: zoteroForm.api_key.trim(),
+      collection_key: zoteroForm.collection_key.trim(),
+      limit: zoteroForm.limit,
+    })
+    ElMessage.success(`已从 Zotero 云端文献库同步导入 ${res.imported_count} 篇文献`)
+    zoteroDialogOpen.value = false
+    await loadList()
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : 'Zotero 同步失败')
+  } finally {
+    zoteroSyncing.value = false
+  }
+}
+
+// ---------- PDF 原文分屏精读 ----------
+const pdfReaderOpen = ref(false)
+const pdfReaderLoading = ref(false)
+const pdfBlobUrl = ref('')
+const pdfPage = ref(1)
+const pdfActiveRow = ref<ReadingMatrixItem | null>(null)
+const pdfEditExcerpt = ref('')
+const pdfEditFindings = ref('')
+const pdfEditMethod = ref('')
+const pdfSavingNote = ref(false)
+
+async function openPDFReader(row: ReadingMatrixItem) {
+  if (pdfBlobUrl.value) {
+    URL.revokeObjectURL(pdfBlobUrl.value)
+    pdfBlobUrl.value = ''
+  }
+  pdfActiveRow.value = row
+  pdfPage.value = Number(row.source_page || 1)
+  pdfEditExcerpt.value = row.quotable_excerpt || ''
+  pdfEditFindings.value = row.key_findings || ''
+  pdfEditMethod.value = row.method_summary || ''
+  pdfReaderOpen.value = true
+  pdfReaderLoading.value = true
+  try {
+    pdfBlobUrl.value = await readingMatrixApi.fetchPDFBlobUrl(row.id)
+  } catch (e) {
+    ElMessage.warning(e instanceof Error ? e.message : '该文献尚未上传 PDF 原文，可直接在右侧编辑精读笔记')
+  } finally {
+    pdfReaderLoading.value = false
+  }
+}
+
+async function savePDFReaderNotes() {
+  if (!pdfActiveRow.value) return
+  pdfSavingNote.value = true
+  try {
+    const excerptWithPage =
+      pdfEditExcerpt.value.trim() && !pdfEditExcerpt.value.includes(`[p.${pdfPage.value}]`)
+        ? `[p.${pdfPage.value}] ${pdfEditExcerpt.value.trim()}`
+        : pdfEditExcerpt.value.trim()
+    await readingMatrixApi.update(pdfActiveRow.value.id, {
+      ...pdfActiveRow.value,
+      method_summary: pdfEditMethod.value,
+      key_findings: pdfEditFindings.value,
+      quotable_excerpt: excerptWithPage,
+      source_page: pdfPage.value,
+    })
+    ElMessage.success(`精读笔记与原文页码溯源 [p.${pdfPage.value}] 已保存`)
+    await loadList()
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '保存失败')
+  } finally {
+    pdfSavingNote.value = false
+  }
+}
+
 watch(() => props.activeManuscriptId, () => void loadList())
 onMounted(() => void loadList())
 </script>
@@ -246,7 +336,10 @@ onMounted(() => void loadList())
             <input type="file" accept=".pdf,application/pdf" hidden :disabled="pdfImporting" @change="onPDFSelected" />
           </label>
           <button type="button" class="paper-btn-secondary" @click="bibDialogOpen = true">
-            导入 BibTeX / RIS
+            导入知网 / BibTeX / RIS
+          </button>
+          <button type="button" class="paper-btn-secondary" @click="zoteroDialogOpen = true">
+            📚 Zotero 同步
           </button>
           <button type="button" class="paper-btn-secondary" @click="doiDialogOpen = true">
             DOI 一键导入
@@ -322,6 +415,14 @@ onMounted(() => void loadList())
               </td>
               <td>
                 <div class="rm-row-actions">
+                  <button
+                    type="button"
+                    class="rm-link-btn"
+                    style="color: #4f46e5; font-weight: 600"
+                    @click="openPDFReader(row)"
+                  >
+                    {{ row.pdf_file_path ? '📖 原文分屏' : '📖 分屏笔记' }}
+                  </button>
                   <button type="button" class="rm-link-btn" @click="openEdit(row)">编辑</button>
                   <button type="button" class="rm-link-btn rm-link-btn--danger" @click="onDelete(row)">删除</button>
                 </div>
@@ -382,19 +483,100 @@ onMounted(() => void loadList())
         </button>
       </template>
     </el-dialog>
-    <!-- 弹窗：导入 BibTeX / RIS -->
-    <el-dialog v-model="bibDialogOpen" title="批量导入 BibTeX / RIS（支持 Zotero / Google Scholar / 知网）" width="560px">
+    <!-- 弹窗：导入知网 / BibTeX / RIS -->
+    <el-dialog v-model="bibDialogOpen" title="批量导入知网 CNKI（NoteExpress/RefWorks/EndNote）/ BibTeX / RIS" width="600px">
+      <p style="margin: 0 0 8px; font-size: 12.5px; color: #64748b">
+        支持自动识别：知网导出的 NoteExpress（<code>{Title}:</code>）、RefWorks（<code>T1 / A1 / JF</code>）、EndNote（<code>%T / %A</code>），以及 Zotero / Google Scholar 的 BibTeX 与 RIS；导出 Word 自动按 GB/T 7714-2015 格式化。
+      </p>
       <el-input
         v-model="bibRawText"
         type="textarea"
         :rows="9"
-        placeholder="@inproceedings{lewis2020rag,&#10;  title={Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks},&#10;  author={Lewis, Patrick and others},&#10;  year={2020}&#10;}"
+        placeholder="直接粘贴知网导出的 NoteExpress / RefWorks / EndNote 或 BibTeX / RIS 文本…"
       />
       <template #footer>
         <el-button @click="bibDialogOpen = false">取消</el-button>
         <el-button type="primary" :loading="bibImporting" @click="onImportBibTeX">解析并入库</el-button>
       </template>
     </el-dialog>
+
+    <!-- 弹窗：Zotero 云端文献库一键同步 -->
+    <el-dialog v-model="zoteroDialogOpen" title="📚 Zotero 云端文献库一键同步" width="480px">
+      <div style="display: flex; flex-direction: column; gap: 12px">
+        <p style="margin: 0; font-size: 12.5px; color: #64748b">
+          前往 <a href="https://www.zotero.org/settings/keys" target="_blank" rel="noreferrer">zotero.org/settings/keys</a> 查看数字 User ID 并创建只读 API Key。
+        </p>
+        <label class="rm-field">
+          <span>Zotero User ID（必填，纯数字）</span>
+          <el-input v-model="zoteroForm.zotero_user_id" placeholder="例如：12345678" />
+        </label>
+        <label class="rm-field">
+          <span>Zotero API Key（私有库必填，公开库可留空）</span>
+          <el-input v-model="zoteroForm.api_key" type="password" show-password placeholder="Zotero Private Key" />
+        </label>
+        <label class="rm-field">
+          <span>指定 Collection Key（可选，留空同步最近条目）</span>
+          <el-input v-model="zoteroForm.collection_key" placeholder="如 ABCD1234" />
+        </label>
+      </div>
+      <template #footer>
+        <el-button @click="zoteroDialogOpen = false">取消</el-button>
+        <el-button type="primary" :loading="zoteroSyncing" @click="onSyncZotero">立即同步入库</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 抽屉：PDF 原文分屏精读与页码溯源 -->
+    <el-drawer
+      v-model="pdfReaderOpen"
+      :title="`📖 PDF 原文分屏精读 · ${pdfActiveRow?.paper_title || ''}`"
+      size="90%"
+      destroy-on-close
+    >
+      <div style="display: grid; grid-template-columns: 1.25fr 0.75fr; gap: 16px; height: calc(100vh - 110px)">
+        <div style="display: flex; flex-direction: column; gap: 8px; min-height: 0">
+          <div style="display: flex; align-items: center; gap: 10px; background: #f5f3ff; padding: 8px 12px; border-radius: 10px">
+            <span style="font-size: 12.5px; color: #312e81; font-weight: 600">定位原文页码：第</span>
+            <el-input-number v-model="pdfPage" :min="1" :max="999" size="small" style="width: 100px" />
+            <span style="font-size: 12.5px; color: #312e81">页</span>
+            <span v-if="pdfActiveRow?.bibtex_key" style="margin-left: auto; font-size: 12px; color: #4f46e5">
+              引用键：<code>[@{{ pdfActiveRow.bibtex_key }}]</code>
+            </span>
+          </div>
+          <div v-loading="pdfReaderLoading" style="flex: 1; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background: #f8fafc">
+            <iframe
+              v-if="pdfBlobUrl"
+              :key="`${pdfBlobUrl}#page=${pdfPage}`"
+              :src="`${pdfBlobUrl}#page=${pdfPage}`"
+              style="width: 100%; height: 100%; border: none"
+              title="PDF 原文阅读器"
+            />
+            <div v-else style="height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #64748b; padding: 24px; text-align: center">
+              <p style="font-size: 14px; font-weight: 600; color: #334155">该文献条目暂未绑定本地 PDF 原文</p>
+              <p style="font-size: 12.5px">请点击列表顶部「上传 PDF 智能解析」导入本地 PDF，系统将自动持久化原文支持随时分屏阅读与页码溯源。</p>
+            </div>
+          </div>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 12px; overflow-y: auto; padding-right: 4px">
+          <div style="font-size: 13px; color: #4338ca; font-weight: 700">右侧精读笔记与页码溯源（实时写回精读矩阵）</div>
+          <label class="rm-field">
+            <span>核心方法 (Method)</span>
+            <el-input v-model="pdfEditMethod" type="textarea" :rows="4" />
+          </label>
+          <label class="rm-field">
+            <span>主要结论 (Key Findings)</span>
+            <el-input v-model="pdfEditFindings" type="textarea" :rows="4" />
+          </label>
+          <label class="rm-field">
+            <span>原文可追溯摘录（保存时自动标记 [p.{{ pdfPage }}]）</span>
+            <el-input v-model="pdfEditExcerpt" type="textarea" :rows="6" placeholder="从左侧 PDF 复制核心原句粘贴到此处…" />
+          </label>
+          <el-button type="primary" :loading="pdfSavingNote" @click="savePDFReaderNotes">
+            保存精读笔记与 [p.{{ pdfPage }}] 页码溯源
+          </el-button>
+        </div>
+      </div>
+    </el-drawer>
 
     <!-- 弹窗：DOI 一键导入 -->
     <el-dialog v-model="doiDialogOpen" title="通过 DOI 一键抓取文献题录" width="460px">

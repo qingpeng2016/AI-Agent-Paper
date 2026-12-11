@@ -12,9 +12,9 @@ import (
 
 var sectPrRe = regexp.MustCompile(`(?s)<w:sectPr\b[^>]*>.*?</w:sectPr>`)
 
-// BuildDocxFromTemplate injects a DocxDocument into a real uploaded university/journal .docx
-// master template while preserving original styles, themes, headers, footers, numbering, and
-// page margins (<w:sectPr>). Transparently falls back to BuildDocx if templatePath is empty/missing.
+// BuildDocxFromTemplate injects a DocxDocument (including Three-Line Tables, equations, and embedded
+// PNG charts) into a real uploaded university/journal .docx master template while preserving original
+// styles, themes, headers, footers, numbering, and page margins (<w:sectPr>).
 func BuildDocxFromTemplate(templatePath string, doc DocxDocument) ([]byte, error) {
 	if strings.TrimSpace(templatePath) == "" {
 		return BuildDocx(doc)
@@ -28,10 +28,13 @@ func BuildDocxFromTemplate(templatePath string, doc DocxDocument) ([]byte, error
 		return BuildDocx(doc)
 	}
 
+	tracker := newMediaTracker(500)
 	var outBuf bytes.Buffer
 	zw := zip.NewWriter(&outBuf)
 
-	foundDocXML := false
+	// Read all files first so document.xml runs before rels / content_types
+	fileMap := map[string][]byte{}
+	fileOrder := make([]string, 0, len(zr.File))
 	for _, f := range zr.File {
 		rc, err := f.Open()
 		if err != nil {
@@ -42,30 +45,60 @@ func BuildDocxFromTemplate(templatePath string, doc DocxDocument) ([]byte, error
 		if err != nil {
 			continue
 		}
+		fileMap[f.Name] = data
+		fileOrder = append(fileOrder, f.Name)
+	}
 
-		if f.Name == "word/document.xml" {
-			foundDocXML = true
-			data = replaceDocumentBody(data, doc)
+	origDoc, ok := fileMap["word/document.xml"]
+	if !ok {
+		return BuildDocx(doc)
+	}
+	fileMap["word/document.xml"] = replaceDocumentBodyWithMedia(origDoc, doc, tracker)
+
+	// Inject PNG content type if media added
+	if len(tracker.mediaFiles) > 0 {
+		if ct, exists := fileMap["[Content_Types].xml"]; exists {
+			s := string(ct)
+			if !strings.Contains(strings.ToLower(s), `extension="png"`) {
+				s = strings.Replace(s, "</Types>", `  <Default Extension="png" ContentType="image/png"/></Types>`, 1)
+				fileMap["[Content_Types].xml"] = []byte(s)
+			}
 		}
+		if rels, exists := fileMap["word/_rels/document.xml.rels"]; exists {
+			s := string(rels)
+			var add strings.Builder
+			for _, r := range tracker.rels {
+				add.WriteString(fmt.Sprintf(`  <Relationship Id="%s" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="%s"/>`, r.RelID, r.Target))
+			}
+			s = strings.Replace(s, "</Relationships>", add.String()+"</Relationships>", 1)
+			fileMap["word/_rels/document.xml.rels"] = []byte(s)
+		}
+	}
 
-		hdr := f.FileHeader
-		hdr.Method = zip.Deflate
-		w, err := zw.CreateHeader(&hdr)
+	for _, name := range fileOrder {
+		w, err := zw.Create(name)
 		if err != nil {
 			continue
 		}
-		_, _ = w.Write(data)
+		_, _ = w.Write(fileMap[name])
+	}
+	for target, pngBytes := range tracker.mediaFiles {
+		w, err := zw.Create("word/" + target)
+		if err != nil {
+			continue
+		}
+		_, _ = w.Write(pngBytes)
 	}
 	_ = zw.Close()
-
-	if !foundDocXML {
-		return BuildDocx(doc)
-	}
 	return outBuf.Bytes(), nil
 }
 
-func replaceDocumentBody(origXML []byte, doc DocxDocument) []byte {
+func replaceDocumentBodyWithMedia(origXML []byte, doc DocxDocument, tracker *mediaTracker) []byte {
 	s := string(origXML)
+	// Ensure drawing namespaces exist on <w:document ...> when charts are embedded
+	if len(doc.Charts) > 0 && !strings.Contains(s, "xmlns:wp=") {
+		s = strings.Replace(s, "<w:document ", `<w:document xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" `, 1)
+	}
 	openIdx := strings.Index(s, "<w:body")
 	closeIdx := strings.LastIndex(s, "</w:body>")
 	if openIdx < 0 || closeIdx < 0 || closeIdx <= openIdx {
@@ -100,21 +133,13 @@ func replaceDocumentBody(origXML []byte, doc DocxDocument) []byte {
 			body.WriteString(xmlEsc(sec.Title))
 			body.WriteString(`</w:t></w:r></w:p>`)
 		}
-		for _, p := range strings.Split(sec.BodyMD, "\n") {
-			t := strings.TrimSpace(p)
-			if t == "" {
-				continue
-			}
-			body.WriteString(`<w:p><w:pPr><w:pStyle w:val="Normal"/><w:spacing w:line="360" w:lineRule="auto" w:after="100"/></w:pPr><w:r><w:t xml:space="preserve">`)
-			body.WriteString(xmlEsc(t))
-			body.WriteString(`</w:t></w:r></w:p>`)
-		}
+		renderMarkdownToWordWithMedia(&body, sec.BodyMD, doc.Charts, tracker)
 	}
 
 	if len(doc.References) > 0 {
 		body.WriteString(`<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:spacing w:before="260" w:after="120"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="28"/></w:rPr><w:t xml:space="preserve">参考文献 / References</w:t></w:r></w:p>`)
 		for i, ref := range doc.References {
-			body.WriteString(`<w:p><w:pPr><w:pStyle w:val="Normal"/><w:spacing w:after="80"/></w:pPr><w:r><w:t xml:space="preserve">`)
+			body.WriteString(`<w:p><w:pPr><w:pStyle w:val="Normal"/><w:ind w:left="420" w:hanging="420"/><w:spacing w:after="80"/></w:pPr><w:r><w:t xml:space="preserve">`)
 			body.WriteString(xmlEsc(fmt.Sprintf("[%d] %s", i+1, ref)))
 			body.WriteString(`</w:t></w:r></w:p>`)
 		}

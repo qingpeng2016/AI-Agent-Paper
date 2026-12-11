@@ -17,11 +17,49 @@ type DocxSection struct {
 	BodyMD string
 }
 
+type DocxChartImage struct {
+	ID          uint64
+	Title       string
+	PNG         []byte
+	ThreeLineMD string
+}
+
 type DocxDocument struct {
 	Title      string
 	Subtitle   string
 	Sections   []DocxSection
 	References []string
+	Charts     map[uint64]DocxChartImage
+}
+
+type mediaTracker struct {
+	nextRelNum int
+	figNum     int
+	eqNum      int
+	mediaFiles map[string][]byte // e.g. "media/chart_1.png" -> PNG bytes
+	rels       []struct {
+		RelID  string
+		Target string
+	}
+}
+
+func newMediaTracker(startRel int) *mediaTracker {
+	return &mediaTracker{
+		nextRelNum: startRel,
+		mediaFiles: map[string][]byte{},
+	}
+}
+
+func (m *mediaTracker) addPNG(chartID uint64, pngBytes []byte) string {
+	relID := fmt.Sprintf("rIdImg%d", m.nextRelNum)
+	m.nextRelNum++
+	target := fmt.Sprintf("media/chart_%d_%d.png", chartID, m.nextRelNum)
+	m.mediaFiles[target] = pngBytes
+	m.rels = append(m.rels, struct {
+		RelID  string
+		Target string
+	}{RelID: relID, Target: target})
+	return relID
 }
 
 func xmlEsc(s string) string {
@@ -49,6 +87,7 @@ func BuildDocx(doc DocxDocument) ([]byte, error) {
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
+  <Default Extension="png" ContentType="image/png"/>
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
   <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
 </Types>`); err != nil {
@@ -62,12 +101,7 @@ func BuildDocx(doc DocxDocument) ([]byte, error) {
 		return nil, err
 	}
 
-	if err := addFile("word/_rels/document.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
-</Relationships>`); err != nil {
-		return nil, err
-	}
+	tracker := newMediaTracker(10)
 
 	if err := addFile("word/styles.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
@@ -110,7 +144,7 @@ func BuildDocx(doc DocxDocument) ([]byte, error) {
 			body.WriteString(`<w:p><w:r><w:rPr><w:i/><w:color w:val="94A3B8"/></w:rPr><w:t>（待撰写）</w:t></w:r></w:p>`)
 			continue
 		}
-		renderMarkdownToWord(&body, sec.BodyMD)
+		renderMarkdownToWordWithMedia(&body, sec.BodyMD, doc.Charts, tracker)
 	}
 
 	if len(doc.References) > 0 {
@@ -121,8 +155,31 @@ func BuildDocx(doc DocxDocument) ([]byte, error) {
 		}
 	}
 
+	var relsXML strings.Builder
+	relsXML.WriteString(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>`)
+	for _, r := range tracker.rels {
+		relsXML.WriteString(fmt.Sprintf(`
+  <Relationship Id="%s" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="%s"/>`, r.RelID, r.Target))
+	}
+	relsXML.WriteString(`
+</Relationships>`)
+	if err := addFile("word/_rels/document.xml.rels", relsXML.String()); err != nil {
+		return nil, err
+	}
+	for target, pngBytes := range tracker.mediaFiles {
+		w, err := zw.Create("word/" + target)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := w.Write(pngBytes); err != nil {
+			return nil, err
+		}
+	}
+
 	docXML := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
   <w:body>
     %s
     <w:sectPr>
@@ -142,10 +199,57 @@ func BuildDocx(doc DocxDocument) ([]byte, error) {
 }
 
 func renderMarkdownToWord(b *strings.Builder, md string) {
+	renderMarkdownToWordWithMedia(b, md, nil, nil)
+}
+
+func renderMarkdownToWordWithMedia(b *strings.Builder, md string, charts map[uint64]DocxChartImage, tracker *mediaTracker) {
 	lines := strings.Split(strings.ReplaceAll(md, "\r\n", "\n"), "\n")
 	for i := 0; i < len(lines); i++ {
 		line := strings.TrimSpace(lines[i])
 		if line == "" {
+			continue
+		}
+		// Embedded academic chart token: [[chart:12]] or ![caption](chart:12)
+		if chartID := parseChartToken(line); chartID > 0 && charts != nil && tracker != nil {
+			if ch, ok := charts[chartID]; ok && len(ch.PNG) > 0 {
+				tracker.figNum++
+				relID := tracker.addPNG(chartID, ch.PNG)
+				writeWordInlinePNG(b, relID, tracker.figNum, ch.Title)
+				if strings.TrimSpace(ch.ThreeLineMD) != "" {
+					renderMarkdownToWordWithMedia(b, ch.ThreeLineMD, nil, nil)
+				}
+				continue
+			}
+		}
+		// Display math equation block: $$ ... $$
+		if strings.HasPrefix(line, "$$") {
+			eqText := strings.TrimSpace(strings.TrimPrefix(line, "$$"))
+			if strings.HasSuffix(eqText, "$$") {
+				eqText = strings.TrimSpace(strings.TrimSuffix(eqText, "$$"))
+			} else {
+				var eqParts []string
+				if eqText != "" {
+					eqParts = append(eqParts, eqText)
+				}
+				for i+1 < len(lines) {
+					i++
+					nxt := strings.TrimSpace(lines[i])
+					if strings.HasSuffix(nxt, "$$") {
+						if bodyPart := strings.TrimSpace(strings.TrimSuffix(nxt, "$$")); bodyPart != "" {
+							eqParts = append(eqParts, bodyPart)
+						}
+						break
+					}
+					eqParts = append(eqParts, nxt)
+				}
+				eqText = strings.Join(eqParts, " ")
+			}
+			eqNo := 1
+			if tracker != nil {
+				tracker.eqNum++
+				eqNo = tracker.eqNum
+			}
+			writeWordEquationParagraph(b, eqText, eqNo)
 			continue
 		}
 		// Markdown table block -> Word Three-Line Table

@@ -61,6 +61,8 @@ export type ReadingMatrixItem = {
   limitations: string
   quotable_excerpt: string
   tags: string
+  pdf_file_path?: string
+  source_page?: number
   locked: boolean
   updated_at?: string
 }
@@ -97,6 +99,30 @@ export const readingMatrixApi = {
   exportBibtex(manuscriptId?: string | number) {
     const qs = manuscriptId ? `?manuscript_id=${encodeURIComponent(String(manuscriptId))}` : ''
     return downloadFile(`/api/v1/paper/reading-matrix/bibtex${qs}`, 'references.bib')
+  },
+  importZotero(payload: {
+    manuscript_id?: number
+    zotero_user_id: string
+    api_key?: string
+    collection_key?: string
+    limit?: number
+  }) {
+    return req<{ imported_count: number; items: ReadingMatrixItem[] }>('/api/v1/paper/reading-matrix/import-zotero', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+  async fetchPDFBlobUrl(id: number): Promise<string> {
+    const res = await fetch(`/api/v1/paper/reading-matrix/${id}/pdf`, {
+      credentials: 'include',
+      headers: authHeaders(),
+    })
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => ({}))
+      throw new Error((errJson as any)?.message || '读取 PDF 原文失败')
+    }
+    const blob = await res.blob()
+    return URL.createObjectURL(blob)
   },
 }
 
@@ -240,6 +266,24 @@ export const writingStudioApi = {
       `/api/v1/paper/writing/disclosure?manuscript_id=${encodeURIComponent(String(manuscriptId))}`,
     )
   },
+  listVersions(sectionId: number) {
+    return req<{
+      items: Array<{
+        id: number
+        section_id: number
+        version_no: number
+        body_md: string
+        word_count: number
+        note: string
+        created_at: string
+      }>
+    }>(`/api/v1/paper/writing/sections/${sectionId}/versions`)
+  },
+  restoreVersion(sectionId: number, versionId: number) {
+    return req<WritingSectionItem>(`/api/v1/paper/writing/sections/${sectionId}/versions/${versionId}/restore`, {
+      method: 'POST',
+    })
+  },
   resolveDiff(id: number, action: 'accept' | 'reject') {
     return req<WritingSectionItem>(`/api/v1/paper/writing/sections/${id}/diff`, {
       method: 'POST',
@@ -274,6 +318,34 @@ export const writingStudioApi = {
     if (opts?.templateCode) qs.set('template_code', opts.templateCode)
     if (opts?.includeDisclosure !== undefined) qs.set('include_disclosure', String(opts.includeDisclosure))
     return downloadFile(`/api/v1/paper/writing/export?${qs.toString()}`, name)
+  },
+}
+
+// ---------- 长链路异步自主科研流水线 ----------
+
+export const asyncJobApi = {
+  startPipeline(payload: { manuscript_id: number; job_type?: string; title?: string }) {
+    return req<{ job_id: number; status: string; progress: number }>('/api/v1/paper/jobs/start', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+  listJobs(manuscriptId?: string | number) {
+    const qs = manuscriptId ? `?manuscript_id=${encodeURIComponent(String(manuscriptId))}` : ''
+    return req<{
+      items: Array<{
+        id: number
+        manuscript_id: number
+        job_type: string
+        title: string
+        status: string
+        progress: number
+        current_step: string
+        result_json: string
+        error_msg: string
+        created_at: string
+      }>
+    }>(`/api/v1/paper/jobs${qs}`)
   },
 }
 
