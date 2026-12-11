@@ -26,7 +26,11 @@ class Login extends Portal
             ]);
             $this->redirect('/super/desk/index.html');
         }
-        $this->render('super', 'login', ['title' => '超管登录']);
+        $this->render('super', 'login', [
+            'title' => '超管登录',
+            'authPortal' => 'super',
+            'authHomeHref' => '/super/desk/index.html',
+        ]);
     }
 
     public function out()

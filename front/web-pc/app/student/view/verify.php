@@ -1,7 +1,7 @@
 <?php include __DIR__ . '/nav.php'; ?>
 <div class="page-toolbar">
 <h1>核对</h1>
-<div class="ops"><button type="button" data-open="verify-run-dialog">运行核对</button></div>
+<div class="ops"><button type="button" class="paper-btn-primary" data-open="verify-run-dialog">运行核对</button></div>
 </div>
 <dialog id="verify-run-dialog" aria-labelledby="verify-run-title">
 <div class="section-heading ap-dialog-head">

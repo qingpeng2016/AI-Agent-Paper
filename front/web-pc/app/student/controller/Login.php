@@ -14,9 +14,17 @@ class Login extends Portal
     public function index()
     {
         if ($this->request->isPost()) {
-            $this->attempt('student', (string) $this->request->post('username'), (string) $this->request->post('password'), '/student/home/index.html');
+            $mode = (string) $this->request->post('login_mode', 'account');
+            $password = (string) $this->request->post('password');
+            $username = $this->resolveStudentUsername($mode, (string) $this->request->post('username'), (string) $this->request->post('login'));
+            $this->attempt('student', $username, $password, '/student/home/index.html');
         }
-        $this->render('student', 'login', ['title' => '学生登录', 'mode' => 'login']);
+        $this->render('student', 'login', [
+            'title' => '学生登录',
+            'mode' => 'login',
+            'authPortal' => 'student',
+            'authHomeHref' => '/student/home/index.html',
+        ]);
     }
 
     public function register()
@@ -33,6 +41,10 @@ class Login extends Portal
                 $phone = trim((string) $this->request->post('phone'));
                 if ($email === '' && $phone === '') {
                     throw new PaperException('VALIDATION', '邮箱或手机号至少填一个');
+                }
+                $confirm = (string) $this->request->post('password_confirm', '');
+                if ($confirm !== '' && $confirm !== $password) {
+                    throw new PaperException('VALIDATION', '两次输入的密码不一致');
                 }
                 if (strlen($username) < 4 || strlen($password) < 8) {
                     throw new PaperException('VALIDATION', '账号至少 4 位，密码至少 8 位');
@@ -68,7 +80,33 @@ class Login extends Portal
                 $this->flashError($e);
             }
         }
-        $this->render('student', 'login', ['title' => '学生注册', 'mode' => 'register']);
+        $this->render('student', 'login', [
+            'title' => '学生注册',
+            'mode' => 'register',
+            'authPortal' => 'student',
+            'authHomeHref' => '/student/home/index.html',
+            'authSubtitle' => '注册后即可登录 AI Research Studio（AIRS）。',
+        ]);
+    }
+
+    private function resolveStudentUsername(string $mode, string $username, string $login): string
+    {
+        $username = trim($username);
+        $login = trim($login);
+        if ($mode === 'account' || $login === '') {
+            return $username;
+        }
+        $uid = null;
+        if ($mode === 'email') {
+            $uid = Db::name('mvp_user_profiles')->where('email', $login)->value('user_id');
+        } elseif ($mode === 'phone') {
+            $uid = Db::name('mvp_user_profiles')->where('phone', $login)->value('user_id');
+        }
+        if (!$uid) {
+            return '';
+        }
+
+        return (string) Db::name('system_user')->where('id', (int) $uid)->value('username');
     }
 
     public function out()

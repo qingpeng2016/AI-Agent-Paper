@@ -7,7 +7,7 @@ $statusText = ['draft' => $en ? 'Draft' : '草稿', 'in_progress' => $en ? 'In p
 <h1><?= $en ? 'Manuscripts' : '稿件列表' ?></h1>
 <div class="ops">
 <?php if (!empty($packs)): ?>
-<button type="button" data-open="manuscript-create-dialog"><?= $en ? 'New' : '新建' ?></button>
+<button type="button" class="paper-btn-primary" data-open="manuscript-create-dialog"><?= $en ? 'New' : '新建' ?></button>
 <?php else: ?>
 <a class="button" href="/student/home/fresh.html"><?= $en ? 'New' : '新建' ?></a>
 <?php endif; ?>

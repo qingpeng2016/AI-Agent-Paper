@@ -1,10 +1,12 @@
-<section class="auth" aria-labelledby="auth-title">
-<h1 id="auth-title">超管登录</h1>
-<p class="auth-hint">发布学科包、模板和额度。这里不改学生正文。</p>
-<form method="post">
-<label>账号<input name="username" required autocomplete="username" autocapitalize="none"></label>
-<label>密码<input name="password" type="password" required autocomplete="current-password"></label>
-<button type="submit">登录</button>
+<form method="post" class="auth-form" action="/super/login/index.html">
+<label class="auth-field">
+<span class="auth-field-label">账号</span>
+<input name="username" required autocomplete="username" autocapitalize="none" placeholder="超管账号">
+</label>
+<label class="auth-field">
+<span class="auth-field-label">密码</span>
+<input name="password" type="password" required autocomplete="current-password" placeholder="请输入密码">
+</label>
+<button type="submit" class="auth-submit">登录</button>
 </form>
-<p class="auth-links"><a href="/student/login/index.html">学生入口</a></p>
-</section>
+<p class="auth-foot"><a href="/student/login/index.html">学生入口</a></p>

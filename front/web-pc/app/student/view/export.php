@@ -5,7 +5,7 @@ $openExportDialog = !empty($_GET['new']);
 ?>
 <div class="page-toolbar">
 <h1><?= $en ? 'Export' : '导出' ?></h1>
-<div class="ops"><button type="button" data-open="export-create-dialog"><?= $en ? 'New export' : '新建导出' ?></button></div>
+<div class="ops"><button type="button" class="paper-btn-primary" data-open="export-create-dialog"><?= $en ? 'New export' : '新建导出' ?></button></div>
 </div>
 <dialog id="export-create-dialog" aria-labelledby="export-create-title"<?= $openExportDialog ? ' data-reopen' : '' ?>>
 <div class="section-heading ap-dialog-head">

@@ -1,7 +1,7 @@
 <?php include __DIR__ . '/nav.php'; ?>
 <div class="page-toolbar">
 <h1>论点账本</h1>
-<div class="ops"><form method="post"><input type="hidden" name="act" value="generate"><button type="submit">生成论点</button></form></div>
+<div class="ops"><form method="post"><input type="hidden" name="act" value="generate"><button type="submit" class="paper-btn-generate">生成论点</button></form></div>
 </div>
 <section>
 <p class="muted">支持、部分支持、被推翻、证据不足各有位置。被推翻的论点不能写进正文。</p>

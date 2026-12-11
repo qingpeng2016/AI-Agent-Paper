@@ -60,9 +60,12 @@ $t = static function (string $zh, string $eng) use ($en): string {
 <h2 class="wizard-step-title"><?= htmlspecialchars($currentLabel) ?></h2>
 <p class="muted wizard-hint"><?= $t('在左侧工作台对应页面完成编辑后，回到这里标记进入下一步。', 'Edit on the matching workbench page, then mark the step done here.') ?></p>
 <div class="wizard-actions">
-<a class="button" href="<?= htmlspecialchars($currentHref) ?>"><?= $t('打开本步编辑页', 'Open this step') ?></a>
+<a class="paper-btn-secondary atm-btn-ghost" href="<?= htmlspecialchars($currentHref) ?>"><?= $t('打开本步编辑页', 'Open this step') ?></a>
+<form method="post"><input type="hidden" name="act" value="mock_step"><button type="submit" class="paper-btn-generate"><?= $t('Mock 本步并下一步', 'Mock step & next') ?></button></form>
 <form method="post"><input type="hidden" name="act" value="next"><button type="submit" class="button-secondary"><?= $t('本步已完成，下一步', 'Step done — next') ?></button></form>
+<form method="post"><input type="hidden" name="act" value="mock_all"><button type="submit" class="paper-btn-primary" data-confirm data-confirm-title="<?= $t('Mock 跑通全流程', 'Mock full pipeline') ?>" data-confirm-body="<?= $t('将从当前步自动演示到导出，并生成 Markdown/BibTeX（不扣额度）。确定？', 'Auto-mock through export with demo content. No quota charge. Continue?') ?>"><?= $t('Mock 跑到导出', 'Mock through export') ?></button></form>
 </div>
+<p class="wizard-footnote muted" style="margin-top:12px"><?= $t('Mock 按稿件标题动态生成文献、综述与分章正文；导出文件可在「导出」页下载。', 'Mock fills literature, review, sections from your title; download export from Export page.') ?></p>
 </div>
 </section>
 <p class="muted wizard-footnote"><?= $t('上方时间线可点开任一步回看；左侧菜单与步骤一一对应。', 'Use the timeline to jump; the left menu lists the same steps.') ?></p>

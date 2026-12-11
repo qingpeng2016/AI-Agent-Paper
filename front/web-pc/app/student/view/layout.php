@@ -68,20 +68,29 @@ $on = static function (string $key) use ($here): bool {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= htmlspecialchars($title ?? '') ?> · <?= $t('学生系统', 'Student') ?></title>
-<link rel="stylesheet" href="/static/team.css?v=aipaper-nav23">
-<link rel="stylesheet" href="/static/aipaper.css?v=aipaper-nav23">
+<link rel="stylesheet" href="/static/team.css?v=aipaper-nav26">
+<link rel="stylesheet" href="/static/aipaper.css?v=aipaper-nav26">
+<link rel="stylesheet" href="/static/paper-workflow.css?v=aipaper-nav26">
+<link rel="stylesheet" href="/static/airs-workbench.css?v=aipaper-nav26">
+<?php if ($isAuth): ?><link rel="stylesheet" href="/static/auth-studio.css?v=aipaper-nav26"><?php endif; ?>
 </head>
 <?php if ($isAuth): ?>
-<body class="auth-page">
-<header class="team-header"><b><?= $t('科研智能体', 'Research Agent') ?></b><span class="team-header-path"><?= $t('学生系统', 'Student') ?></span></header>
-<div class="layout auth-layout"><main>
+<body class="auth-studio">
+<?php
+$authPortal = $authPortal ?? 'student';
+$authHomeHref = $authHomeHref ?? '/student/home/index.html';
+$authSubtitle = $authSubtitle ?? '';
+$isRegister = ($mode ?? '') === 'register';
+$authTitle = $authTitle ?? ($isRegister ? $t('创建账号', 'Create account') : $t('欢迎回来', 'Welcome back'));
+include dirname(__DIR__, 2) . '/aipaper/view/partials/auth-shell.php';
+?>
 <?php if (!empty($error)): ?><div class="flash flash-err" role="alert"><span><?= htmlspecialchars($error) ?></span><button type="button" class="flash-dismiss" data-flash-dismiss aria-label="<?= $t('关闭', 'Dismiss') ?>">×</button></div><?php endif; ?>
 <?php if (!empty($ok)): ?><div class="flash flash-ok" role="status"><span><?= htmlspecialchars($ok) ?></span><button type="button" class="flash-dismiss" data-flash-dismiss aria-label="<?= $t('关闭', 'Dismiss') ?>">×</button></div><?php endif; ?>
 <?php include $viewFile; ?>
-</main></div>
-<script src="/static/aipaper.js?v=aipaper-nav23"></script>
+<?php include dirname(__DIR__, 2) . '/aipaper/view/partials/auth-shell-end.php'; ?>
+<script src="/static/aipaper.js?v=aipaper-nav26"></script>
 <?php else: ?>
-<body class="platform-team">
+<body class="platform-team airs-workbench">
 <header class="team-header">
 <b><?= $t('科研智能体', 'Research Agent') ?></b>
 <span class="team-header-path"><?= htmlspecialchars($title ?? $t('学生系统', 'Student')) ?></span>
@@ -102,13 +111,15 @@ $on = static function (string $key) use ($here): bool {
 <?php endforeach; ?>
 </nav>
 <main class="ap-main">
+<div class="wf-root">
 <?php if (!empty($error)): ?><div class="flash flash-err" role="alert"><span><?= htmlspecialchars($error) ?></span><button type="button" class="flash-dismiss" data-flash-dismiss aria-label="<?= $t('关闭', 'Dismiss') ?>">×</button></div><?php endif; ?>
 <?php if (!empty($ok)): ?><div class="flash flash-ok" role="status"><span><?= htmlspecialchars($ok) ?></span><button type="button" class="flash-dismiss" data-flash-dismiss aria-label="<?= $t('关闭', 'Dismiss') ?>">×</button></div><?php endif; ?>
 <?php include $viewFile; ?>
+</div>
 </main>
 </div>
 <?php include __DIR__ . '/../../aipaper/view/dialogs.php'; ?>
-<script src="/static/aipaper.js?v=aipaper-nav23"></script>
+<script src="/static/aipaper.js?v=aipaper-nav26"></script>
 <?php if (isset($balance) && (int) $balance < 1): ?>
 <script>
 document.querySelectorAll('main button').forEach(function (btn) {

@@ -27,7 +27,7 @@ $isNumericCol = static function (array $rows, int $colIndex): bool {
 <div class="page-toolbar">
 <h1>数据与沙箱</h1>
 <div class="ops">
-<button type="button" data-open="data-upload-dialog">上传 CSV</button>
+<button type="button" class="paper-btn-primary" data-open="data-upload-dialog">上传 CSV</button>
 <?php if ($latest): ?><button type="button" class="button-secondary" data-open="data-run-dialog">运行统计</button><?php endif; ?>
 <form method="post" class="inline-form">
 <input type="hidden" name="act" value="load_demo">

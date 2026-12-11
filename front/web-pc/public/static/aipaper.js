@@ -159,4 +159,58 @@
         pendingForm = event.target;
         pendingSubmitter = submitter;
     });
+
+    document.querySelectorAll('[data-auth-pills]').forEach(function (group) {
+        const prefix = group.getAttribute('data-auth-field-prefix') || 'login';
+        const form = group.closest('form') || document.querySelector('.auth-form');
+        group.querySelectorAll('[data-auth-mode]').forEach(function (pill) {
+            pill.addEventListener('click', function () {
+                const mode = pill.getAttribute('data-auth-mode') || '';
+                group.querySelectorAll('.auth-mode-pill').forEach(function (p) {
+                    p.classList.toggle('active', p === pill);
+                });
+                document.querySelectorAll('[data-auth-panel^="' + prefix + '-"]').forEach(function (panel) {
+                    const panelMode = panel.getAttribute('data-auth-panel').slice(prefix.length + 1);
+                    panel.hidden = panelMode !== mode;
+                    panel.querySelectorAll('input, select, textarea').forEach(function (field) {
+                        if (field.type === 'hidden') {
+                            return;
+                        }
+                        field.required = panelMode === mode && field.getAttribute('data-always-required') === 'true';
+                    });
+                });
+                if (prefix === 'login' && form) {
+                    const hidden = form.querySelector('input[name="login_mode"]');
+                    if (hidden) {
+                        hidden.value = mode;
+                    }
+                }
+                if (prefix === 'reg' && form) {
+                    const hidden = form.querySelector('input[name="reg_mode"]');
+                    if (hidden) {
+                        hidden.value = mode;
+                    }
+                    ['reg-email', 'reg-phone'].forEach(function (id) {
+                        const panel = document.querySelector('[data-auth-panel="' + id + '"]');
+                        if (!panel) {
+                            return;
+                        }
+                        const isActive = (id === 'reg-email' && mode === 'email') || (id === 'reg-phone' && mode === 'phone');
+                        panel.hidden = !isActive;
+                        panel.querySelectorAll('input').forEach(function (field) {
+                            field.required = isActive;
+                        });
+                    });
+                }
+                const activePanel = document.querySelector('[data-auth-panel="' + prefix + '-' + mode + '"]');
+                if (activePanel) {
+                    activePanel.querySelectorAll('input:not([type="hidden"])').forEach(function (field) {
+                        if (mode === 'account' || mode === 'email' || mode === 'phone') {
+                            field.required = true;
+                        }
+                    });
+                }
+            });
+        });
+    });
 })();

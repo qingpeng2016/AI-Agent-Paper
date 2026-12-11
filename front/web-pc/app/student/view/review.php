@@ -1,7 +1,7 @@
 <?php include __DIR__ . '/nav.php'; ?>
 <div class="page-toolbar">
 <h1>综述</h1>
-<div class="ops"><form method="post"><input type="hidden" name="act" value="generate"><button type="submit">生成综述</button></form></div>
+<div class="ops"><form method="post"><input type="hidden" name="act" value="generate"><button type="submit" class="paper-btn-generate">生成综述</button></form></div>
 </div>
 <section>
 <form method="post" class="stack stack-wide">

@@ -63,18 +63,24 @@ $on = static function (string $act, string $needRoute) use ($action, $route): bo
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= htmlspecialchars($title ?? '') ?> · 超管系统</title>
-<link rel="stylesheet" href="/static/team.css?v=aipaper-nav23">
-<link rel="stylesheet" href="/static/aipaper.css?v=aipaper-nav23">
+<link rel="stylesheet" href="/static/team.css?v=aipaper-nav26">
+<link rel="stylesheet" href="/static/aipaper.css?v=aipaper-nav26">
+<?php if ($isAuth): ?><link rel="stylesheet" href="/static/auth-studio.css?v=aipaper-nav26"><?php endif; ?>
 </head>
 <?php if ($isAuth): ?>
-<body class="auth-page">
-<header class="team-header"><b>科研智能体</b><span class="team-header-path">超管系统</span></header>
-<div class="layout auth-layout"><main>
+<body class="auth-studio">
+<?php
+$authPortal = $authPortal ?? 'super';
+$authHomeHref = $authHomeHref ?? '/super/desk/index.html';
+$authTitle = $authTitle ?? '超管登录';
+$authSubtitle = $authSubtitle ?? '发布学科包、模板和额度；不改学生正文。';
+include dirname(__DIR__, 2) . '/aipaper/view/partials/auth-shell.php';
+?>
 <?php if (!empty($error)): ?><div class="flash flash-err" role="alert"><span><?= htmlspecialchars($error) ?></span><button type="button" class="flash-dismiss" data-flash-dismiss aria-label="关闭">×</button></div><?php endif; ?>
 <?php if (!empty($ok)): ?><div class="flash flash-ok" role="status"><span><?= htmlspecialchars($ok) ?></span><button type="button" class="flash-dismiss" data-flash-dismiss aria-label="关闭">×</button></div><?php endif; ?>
 <?php include $viewFile; ?>
-</main></div>
-<script src="/static/aipaper.js?v=aipaper-nav23"></script>
+<?php include dirname(__DIR__, 2) . '/aipaper/view/partials/auth-shell-end.php'; ?>
+<script src="/static/aipaper.js?v=aipaper-nav26"></script>
 <?php else: ?>
 <body class="platform-team">
 <header class="team-header">
@@ -109,7 +115,7 @@ $on = static function (string $act, string $needRoute) use ($action, $route): bo
 </main>
 </div>
 <?php include __DIR__ . '/../../aipaper/view/dialogs.php'; ?>
-<script src="/static/aipaper.js?v=aipaper-nav23"></script>
+<script src="/static/aipaper.js?v=aipaper-nav26"></script>
 <?php endif; ?>
 </body>
 </html>

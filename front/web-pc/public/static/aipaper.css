@@ -600,6 +600,47 @@ textarea.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consol
 .upload-csv textarea.wide-csv { width: 100%; max-width: min(42rem, 100%); min-height: 200px; }
 main form.stack.upload-csv { max-width: min(42rem, 100%); }
 .meta-line { margin: 0 0 8px; font-size: 14px; line-height: 1.5; }
+
+.attr-panel {
+    padding: 20px 22px 22px;
+    background: var(--surface);
+    border: 1px solid var(--control-border);
+    border-radius: var(--radius-lg);
+}
+.attr-summary {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px 16px;
+    margin: 0 0 14px;
+}
+.attr-summary-item {
+    padding: 12px 14px;
+    background: var(--bg);
+    border: 1px solid var(--control-border);
+    border-radius: var(--radius-md);
+}
+.attr-summary-item dt {
+    margin: 0 0 6px;
+    font-size: 12px;
+    font-weight: 550;
+    color: var(--muted);
+    letter-spacing: .02em;
+}
+.attr-summary-item dd {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--ink);
+}
+.attr-note { margin: 0 0 20px; max-width: 42rem; line-height: 1.55; font-size: 13px; }
+.attr-form { margin-top: 4px; padding-top: 18px; border-top: 1px solid var(--control-border); }
+@media (max-width: 900px) {
+    .attr-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+    .attr-summary { grid-template-columns: 1fr; }
+}
 .run-list .run-time { font-size: 12px; }
 
 /* 操作列：固定列宽 + 右侧吸顶，避免滚动条裁切按钮；对齐 team-table */

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace app\aipaper\service;
 
+use app\aipaper\support\DemoSandbox;
 use think\facade\Db;
 
 final class Paper
@@ -217,13 +218,13 @@ final class Paper
         return $newId;
     }
 
-    private function charge(int $userId, int $msId, string $step, callable $work): array
+    private function charge(int $userId, int $msId, string $step, callable $work, bool $wizardDemo = false): array
     {
         $running = Db::name('mvp_step_runs')->where('manuscript_id', $msId)->where('step_key', $step)->where('status', 'running')->find();
         if ($running) {
             throw new PaperException('CONFLICT', '该步骤正在处理');
         }
-        if ($this->balance($userId) < 1) {
+        if (!$wizardDemo && $this->balance($userId) < 1) {
             throw new PaperException('QUOTA', '额度不足');
         }
         $runId = (int) Db::name('mvp_step_runs')->insertGetId([
@@ -232,7 +233,12 @@ final class Paper
         ]);
         try {
             $result = $work();
-            $this->grant($userId, -1, 'step_run', $step, 'step_run', $runId);
+            if (!$wizardDemo) {
+                $this->grant($userId, -1, 'step_run', $step, 'step_run', $runId);
+            }
+            if ($wizardDemo && is_array($result)) {
+                $result['wizard_demo'] = true;
+            }
             Db::name('mvp_step_runs')->where('id', $runId)->update([
                 'status' => 'succeeded', 'result_json' => json_encode($result, JSON_UNESCAPED_UNICODE), 'finished_at' => $this->now(),
             ]);
@@ -266,7 +272,7 @@ final class Paper
                 'manuscript_id' => $msId, 'query_text' => mb_substr($q, 0, 500),
                 'year_from' => $y1, 'year_to' => $y2, 'sources_json' => json_encode($sources), 'created_at' => $this->now(),
             ]);
-            foreach (MockEngine::searchHits($sources) as $hit) {
+            foreach (MockEngine::searchHits($sources, $q) as $hit) {
                 $hit['search_id'] = $sid;
                 $hit['manuscript_id'] = $msId;
                 Db::name('mvp_literature_hits')->insert($hit);
@@ -470,7 +476,7 @@ final class Paper
             throw new PaperException('VALIDATION', '请先锁定文献版本');
         }
         $this->charge($userId, $msId, 'review', function () use ($ms, $item) {
-            $body = MockEngine::review($item);
+            $body = MockEngine::review($item, (string) $ms['title']);
             $exists = Db::name('mvp_reviews')->where('manuscript_id', $ms['id'])->find();
             if ($exists) {
                 Db::name('mvp_reviews')->where('manuscript_id', $ms['id'])->update(['body_md' => $body, 'updated_at' => $this->now()]);
@@ -500,9 +506,9 @@ final class Paper
 
     public function generatePlan(int $userId, int $msId): void
     {
-        $this->manuscript($userId, $msId);
-        $this->charge($userId, $msId, 'plan', function () use ($msId) {
-            $plan = MockEngine::plan();
+        $ms = $this->manuscript($userId, $msId);
+        $this->charge($userId, $msId, 'plan', function () use ($msId, $ms) {
+            $plan = MockEngine::plan((string) $ms['title']);
             $plan['updated_at'] = $this->now();
             $plan['manuscript_id'] = $msId;
             $exists = Db::name('mvp_plans')->where('manuscript_id', $msId)->find();
@@ -672,16 +678,29 @@ final class Paper
             throw new PaperException('VALIDATION', '该章不可生成');
         }
         $item = $this->versionItemId($ms) ?: 0;
-        $this->charge($userId, $msId, 'write_section', function () use ($sec, $key, $item) {
-            $locks = Db::name('mvp_section_locks')->where('section_id', $sec['id'])->where('locked', 1)->count();
-            if ($locks) {
-                return ['skipped_locks' => $locks];
-            }
-            Db::name('mvp_sections')->where('id', $sec['id'])->update([
-                'body_md' => MockEngine::section($key, $item), 'updated_at' => $this->now(),
-            ]);
-            return ['ok' => 1];
+        $this->charge($userId, $msId, 'write_section', function () use ($sec, $key, $item, $ms, $msId) {
+            return $this->fillSectionMock($sec, $key, $item, $ms, $msId);
         });
+    }
+
+    /** @return array<string, int|string> */
+    private function fillSectionMock(array $sec, string $key, int $item, array $ms, int $msId, bool $ignoreLocks = false): array
+    {
+        $locks = Db::name('mvp_section_locks')->where('section_id', $sec['id'])->where('locked', 1)->count();
+        if ($locks && !$ignoreLocks) {
+            return ['skipped_locks' => $locks];
+        }
+        $run = Db::name('mvp_sandbox_runs')->where('manuscript_id', $msId)->order('id desc')->find();
+        $stats = $run ? json_decode((string) $run['stats_json'], true) : null;
+        if (!is_array($stats)) {
+            $stats = null;
+        }
+        Db::name('mvp_sections')->where('id', $sec['id'])->update([
+            'body_md' => MockEngine::section($key, $item, ['title' => (string) $ms['title']], $stats),
+            'updated_at' => $this->now(),
+        ]);
+
+        return ['ok' => 1, 'section_key' => $key];
     }
 
     public function lockSpan(int $userId, int $msId, string $key, string $span, bool $locked): void
@@ -882,29 +901,18 @@ final class Paper
         $blocked = !empty($scene['export_block']) && $openBlocks > 0;
         $gate = $blocked ? 'blocked' : 'passed';
         $sections = Db::name('mvp_sections')->where('manuscript_id', $msId)->select()->toArray();
-        $body = $blocked ? "未通过核对\n\n" : '';
-        foreach ($sections as $sec) {
-            $body .= "\n\n# " . $sec['section_key'] . "\n" . $sec['body_md'];
-        }
         $items = [];
         if ($ms['literature_version_id']) {
             $items = Db::name('mvp_literature_version_items')->alias('v')
                 ->join('mvp_literature_items i', 'i.id=v.item_id')->where('v.version_id', $ms['literature_version_id'])->field('i.*')->select()->toArray();
         }
         $bib = '';
-        foreach ($items as $i => $item) {
+        foreach ($items as $item) {
             $key = 'ref' . $item['id'];
             $bib .= "@article{{$key},\n  title={{$item['title']}},\n  author={{$item['authors']}},\n  year={{$item['year']}},\n  doi={{$item['doi']}}\n}}\n";
-            $body .= "\n[{$item['id']}] {$item['title']}. {$item['year']}.\n";
         }
         $runs = Db::name('mvp_step_runs')->where('manuscript_id', $msId)->where('status', 'succeeded')->select()->toArray();
-        if (in_array('bibtex', $formats, true)) {
-            $body .= "\n\n# BibTeX\n" . $bib;
-        }
-        $body .= "\n\n# AI 使用说明\n";
-        foreach ($runs as $run) {
-            $body .= "- {$run['step_key']} @ {$run['created_at']} engine={$run['engine']}\n";
-        }
+        $body = MockEngine::buildExportMarkdown($ms, $sections, $items, $blocked, $runs, in_array('bibtex', $formats, true) ? $bib : '');
         $dir = dirname(__DIR__, 5) . '/storage/mvp';
         if (!is_dir($dir)) {
             mkdir($dir, 0777, true);
@@ -982,6 +990,383 @@ final class Paper
         Db::name('mvp_wizard_sessions')->where('manuscript_id', $msId)->update([
             'step_key' => $next, 'confirmed_json' => json_encode($confirmed), 'updated_at' => $this->now(),
         ]);
+    }
+
+    /** 一条龙演示：填充当前向导步；不扣额度（wizard_demo）。 */
+    public function wizardMockStep(int $userId, int $msId, bool $advance = false): string
+    {
+        $ms = $this->manuscript($userId, $msId);
+        $sess = Db::name('mvp_wizard_sessions')->where('manuscript_id', $msId)->find();
+        if (!$sess) {
+            throw new PaperException('VALIDATION', '向导未初始化');
+        }
+        $snap = $this->snapshot((int) $ms['pack_snapshot_id']);
+        $msg = $this->runWizardMockForStep($userId, $msId, $ms, $snap, (string) $sess['step_key']);
+        if ($advance) {
+            $this->confirmWizard($userId, $msId);
+        }
+
+        return $msg;
+    }
+
+    /** 从当前步起自动 Mock 到导出并生成文稿文件。 */
+    public function wizardMockThrough(int $userId, int $msId): string
+    {
+        $parts = [];
+        $guard = 16;
+        while ($guard-- > 0) {
+            $sess = Db::name('mvp_wizard_sessions')->where('manuscript_id', $msId)->find();
+            if (!$sess) {
+                break;
+            }
+            $step = (string) $sess['step_key'];
+            $parts[] = $this->wizardMockStep($userId, $msId, $step !== 'export');
+            if ($step === 'export') {
+                break;
+            }
+        }
+
+        return $parts === [] ? '向导已完成' : implode(' → ', $parts);
+    }
+
+    private function runWizardMockForStep(int $userId, int $msId, array $ms, array $snap, string $step): string
+    {
+        $sources = $snap['sources'] ?? ['arxiv', 'openalex'];
+        $query = mb_substr((string) $ms['title'], 0, 80) ?: 'agent';
+
+        return match ($step) {
+            'intake' => $this->wizardMockIntake($msId, $ms),
+            'guideline' => $this->wizardMockGuideline($userId, $msId),
+            'literature' => $this->wizardMockLiterature($userId, $msId, $ms, $sources, $query),
+            'matrix' => $this->wizardMockMatrix($userId, $msId, $ms),
+            'topic' => $this->wizardMockTopic($userId, $msId, $ms),
+            'review' => $this->wizardMockReview($userId, $msId, $ms),
+            'plan' => $this->wizardMockPlan($userId, $msId, $ms),
+            'data' => $this->wizardMockData($userId, $msId, $ms, $snap),
+            'claims' => $this->wizardMockClaims($userId, $msId, $ms),
+            'write' => $this->wizardMockWrite($userId, $msId, $ms),
+            'verify' => $this->wizardMockVerify($userId, $msId),
+            'export' => $this->wizardMockExport($userId, $msId),
+            default => throw new PaperException('VALIDATION', '未知向导步骤'),
+        };
+    }
+
+    private function wizardMockIntake(int $msId, array $ms): string
+    {
+        if (trim((string) $ms['title']) === '') {
+            Db::name('mvp_manuscripts')->where('id', $msId)->update([
+                'title' => '一条龙 Mock 演示稿', 'updated_at' => $this->now(),
+            ]);
+        }
+
+        return '已确认题目与属性';
+    }
+
+    private function wizardMockGuideline(int $userId, int $msId): string
+    {
+        if (!Db::name('mvp_guideline_items')->where('manuscript_id', $msId)->find()) {
+            $this->charge($userId, $msId, 'guideline', function () use ($msId) {
+                $fid = (int) Db::name('mvp_guideline_files')->insertGetId([
+                    'manuscript_id' => $msId, 'file_uri' => 'storage/mvp/wizard-mock-guide.pdf', 'created_at' => $this->now(),
+                ]);
+                foreach (MockEngine::guidelineItems() as $item) {
+                    Db::name('mvp_guideline_items')->insert([
+                        'file_id' => $fid, 'manuscript_id' => $msId, 'item_key' => $item['item_key'],
+                        'title' => $item['title'], 'rule_json' => json_encode($item['rule_json'], JSON_UNESCAPED_UNICODE),
+                        'block_export' => $item['block_export'], 'accepted' => 0,
+                    ]);
+                }
+
+                return ['file_id' => $fid];
+            }, true);
+        }
+        $ids = Db::name('mvp_guideline_items')->where('manuscript_id', $msId)->column('id');
+        $this->confirmGuideline($userId, $msId, array_map('intval', $ids));
+
+        return '已解析并确认规范清单';
+    }
+
+    private function wizardMockLiterature(int $userId, int $msId, array $ms, array $sources, string $query): string
+    {
+        if (!$ms['literature_version_id']) {
+            if (!Db::name('mvp_literature_hits')->where('manuscript_id', $msId)->find()) {
+                $this->searchWizardDemo($userId, $msId, $query, $sources);
+            }
+            foreach (Db::name('mvp_literature_hits')->where('manuscript_id', $msId)->whereNull('included_item_id')->limit(4)->column('id') as $hitId) {
+                $this->includeHit($userId, $msId, (int) $hitId);
+            }
+            $this->freeze($userId, $msId);
+        }
+
+        return '已检索、纳入文献并锁定版本';
+    }
+
+    private function wizardMockMatrix(int $userId, int $msId, array $ms): string
+    {
+        $ms = $this->manuscript($userId, $msId);
+        if (!$ms['literature_version_id']) {
+            throw new PaperException('VALIDATION', '请先完成文献步骤');
+        }
+        if (!Db::name('mvp_matrix_rows')->where('manuscript_id', $msId)->find()) {
+            $this->generateMatrixWizardDemo($userId, $msId, $ms);
+        }
+
+        return '已生成精读矩阵';
+    }
+
+    private function wizardMockTopic(int $userId, int $msId, array $ms): string
+    {
+        if (!Db::name('mvp_topic_options')->where('manuscript_id', $msId)->find()) {
+            $this->generateTopicWizardDemo($userId, $msId, $ms);
+        }
+        $opt = Db::name('mvp_topic_options')->where('manuscript_id', $msId)->order('id')->find();
+        if ($opt) {
+            $this->selectTopic($userId, $msId, (int) $opt['id'], (string) $opt['title']);
+        }
+
+        return '已生成备选题目并选定';
+    }
+
+    private function wizardMockReview(int $userId, int $msId, array $ms): string
+    {
+        $ms = $this->manuscript($userId, $msId);
+        if (!Db::name('mvp_reviews')->where('manuscript_id', $msId)->value('body_md')) {
+            $this->generateReviewWizardDemo($userId, $msId, $ms);
+        }
+        $rev = Db::name('mvp_reviews')->where('manuscript_id', $msId)->find();
+        if ($rev && empty($rev['confirmed_at'])) {
+            $this->confirmReview($userId, $msId);
+        }
+
+        return '已生成并确认综述';
+    }
+
+    private function wizardMockPlan(int $userId, int $msId, array $ms): string
+    {
+        if (!Db::name('mvp_plans')->where('manuscript_id', $msId)->find()) {
+            $this->generatePlanWizardDemo($userId, $msId, $ms);
+        }
+        $ms = $this->manuscript($userId, $msId);
+        if (empty($ms['plan_frozen_at'])) {
+            $this->confirmPlan($userId, $msId);
+        }
+
+        return '已生成并冻结方案';
+    }
+
+    private function wizardMockData(int $userId, int $msId, array $ms, array $snap): string
+    {
+        if (($snap['sandbox_mode'] ?? 'off') !== 'on' || !(int) $ms['has_data']) {
+            return '本稿未开放数据步，已跳过';
+        }
+        if (!Db::name('mvp_data_files')->where('manuscript_id', $msId)->find()) {
+            $dir = dirname(__DIR__, 5) . '/storage/mvp';
+            if (!is_dir($dir)) {
+                mkdir($dir, 0777, true);
+            }
+            $rel = 'storage/mvp/wizard-demo-' . $msId . '.csv';
+            file_put_contents(dirname(__DIR__, 5) . '/' . $rel, DemoSandbox::csv());
+            $this->uploadData($userId, $msId, $rel, DemoSandbox::csv());
+        }
+        if (!Db::name('mvp_sandbox_runs')->where('manuscript_id', $msId)->find()) {
+            $this->sandboxWizardDemo($userId, $msId, 'bar');
+        }
+
+        return '已上传演示数据并运行沙箱统计';
+    }
+
+    private function wizardMockClaims(int $userId, int $msId, array $ms): string
+    {
+        if (!Db::name('mvp_claims')->where('manuscript_id', $msId)->find()) {
+            $this->generateClaimsWizardDemo($userId, $msId, $ms);
+        }
+        $ms = $this->manuscript($userId, $msId);
+        if (empty($ms['claims_confirmed_at'])) {
+            $this->confirmClaims($userId, $msId);
+        }
+
+        return '已生成并确认论点账本';
+    }
+
+    private function wizardMockWrite(int $userId, int $msId, array $ms): string
+    {
+        $ms = $this->manuscript($userId, $msId);
+        $item = $this->versionItemId($ms) ?: 0;
+        $filled = 0;
+        foreach (Db::name('mvp_sections')->where('manuscript_id', $msId)->select()->toArray() as $sec) {
+            if ((int) $sec['placeholder'] === 1) {
+                continue;
+            }
+            $this->charge($userId, $msId, 'write_section', function () use ($sec, $ms, $msId, $item) {
+                return $this->fillSectionMock($sec, (string) $sec['section_key'], $item, $ms, $msId, true);
+            }, true);
+            $filled++;
+        }
+
+        return '已 Mock 生成 ' . $filled . ' 个章节';
+    }
+
+    private function wizardMockVerify(int $userId, int $msId): string
+    {
+        $this->charge($userId, $msId, 'verify', function () use ($userId, $msId) {
+            $ms = $this->manuscript($userId, $msId);
+            $issues = $this->computeIssues($ms, '');
+            $rid = (int) Db::name('mvp_verify_reports')->insertGetId([
+                'manuscript_id' => $msId, 'section_key' => '', 'verify_mode' => 'L1',
+                'writer_model' => $this->routeName('writer'), 'verifier_model' => $this->routeName('verifier'),
+                'created_at' => $this->now(),
+            ]);
+            foreach ($issues as $issue) {
+                $issue['report_id'] = $rid;
+                $issue['manuscript_id'] = $msId;
+                Db::name('mvp_verify_issues')->insert($issue);
+            }
+
+            return ['report_id' => $rid, 'count' => count($issues)];
+        }, true);
+
+        return '已运行核对（演示）';
+    }
+
+    private function wizardMockExport(int $userId, int $msId): string
+    {
+        $out = $this->export($userId, $msId, ['md', 'bibtex']);
+
+        return '已导出文稿（' . ($out['gate_status'] ?? '') . '）';
+    }
+
+    private function searchWizardDemo(int $userId, int $msId, string $q, array $sources): void
+    {
+        $this->charge($userId, $msId, 'literature_search', function () use ($msId, $q, $sources) {
+            $sid = (int) Db::name('mvp_literature_searches')->insertGetId([
+                'manuscript_id' => $msId, 'query_text' => mb_substr($q, 0, 500),
+                'year_from' => 2020, 'year_to' => (int) date('Y'), 'sources_json' => json_encode($sources), 'created_at' => $this->now(),
+            ]);
+            foreach (MockEngine::searchHits($sources, $q) as $hit) {
+                $hit['search_id'] = $sid;
+                $hit['manuscript_id'] = $msId;
+                Db::name('mvp_literature_hits')->insert($hit);
+            }
+
+            return ['search_id' => $sid, 'count' => 8];
+        }, true);
+    }
+
+    private function generateMatrixWizardDemo(int $userId, int $msId, array $ms): void
+    {
+        $this->charge($userId, $msId, 'matrix', function () use ($ms) {
+            $vid = (int) $ms['literature_version_id'];
+            $items = Db::name('mvp_literature_version_items')->alias('v')
+                ->join('mvp_literature_items i', 'i.id=v.item_id')->where('v.version_id', $vid)->field('i.*')->select()->toArray();
+            foreach ($items as $item) {
+                $cell = MockEngine::matrixCell((string) $item['title']);
+                $cell['manuscript_id'] = $ms['id'];
+                $cell['version_id'] = $vid;
+                $cell['item_id'] = $item['id'];
+                Db::name('mvp_matrix_rows')->insert($cell);
+            }
+
+            return ['version_id' => $vid];
+        }, true);
+    }
+
+    private function generateTopicWizardDemo(int $userId, int $msId, array $ms): void
+    {
+        $this->charge($userId, $msId, 'topic', function () use ($ms, $msId) {
+            Db::name('mvp_topic_options')->where('manuscript_id', $msId)->delete();
+            Db::name('mvp_topic_gaps')->where('manuscript_id', $msId)->delete();
+            $base = MockEngine::shortTopicPublic((string) $ms['title']);
+            foreach (["{$base}：对照实证路径", "{$base}：文献驱动路径", "{$base}：轻量工具链路径"] as $title) {
+                Db::name('mvp_topic_options')->insert([
+                    'manuscript_id' => $msId, 'title' => $title, 'note' => 'Mock 备选', 'created_at' => $this->now(),
+                ]);
+            }
+            $item = $this->versionItemId($ms);
+            if ($item) {
+                Db::name('mvp_topic_gaps')->insert(['manuscript_id' => $msId, 'body' => '缺少跨班级复现样本', 'ref_item_id' => $item]);
+                Db::name('mvp_topic_gaps')->insert(['manuscript_id' => $msId, 'body' => '英文语料覆盖不足', 'ref_item_id' => $item]);
+            }
+
+            return ['ok' => 1];
+        }, true);
+    }
+
+    private function generateReviewWizardDemo(int $userId, int $msId, array $ms): void
+    {
+        $item = $this->versionItemId($ms);
+        if (!$item) {
+            throw new PaperException('VALIDATION', '请先锁定文献');
+        }
+        $this->charge($userId, $msId, 'review', function () use ($ms, $item) {
+            $body = MockEngine::review($item, (string) $ms['title']);
+            $exists = Db::name('mvp_reviews')->where('manuscript_id', $ms['id'])->find();
+            if ($exists) {
+                Db::name('mvp_reviews')->where('manuscript_id', $ms['id'])->update(['body_md' => $body, 'updated_at' => $this->now()]);
+            } else {
+                Db::name('mvp_reviews')->insert(['manuscript_id' => $ms['id'], 'body_md' => $body, 'updated_at' => $this->now()]);
+            }
+
+            return ['ok' => 1];
+        }, true);
+    }
+
+    private function generatePlanWizardDemo(int $userId, int $msId, array $ms): void
+    {
+        $this->charge($userId, $msId, 'plan', function () use ($msId, $ms) {
+            $plan = MockEngine::plan((string) $ms['title']);
+            $plan['updated_at'] = $this->now();
+            $exists = Db::name('mvp_plans')->where('manuscript_id', $msId)->find();
+            if ($exists) {
+                unset($plan['manuscript_id']);
+                Db::name('mvp_plans')->where('manuscript_id', $msId)->update($plan);
+            } else {
+                $plan['manuscript_id'] = $msId;
+                Db::name('mvp_plans')->insert($plan);
+            }
+
+            return ['ok' => 1];
+        }, true);
+    }
+
+    private function sandboxWizardDemo(int $userId, int $msId, string $chart): void
+    {
+        $this->charge($userId, $msId, 'sandbox', function () use ($userId, $msId, $chart) {
+            $ms = $this->manuscript($userId, $msId);
+            $file = Db::name('mvp_data_files')->where('manuscript_id', $msId)->order('id desc')->find();
+            $cols = json_decode((string) $file['columns_json'], true) ?: [];
+            $stats = $this->sandboxStats($file, $cols, $chart);
+            $id = (int) Db::name('mvp_sandbox_runs')->insertGetId([
+                'manuscript_id' => $msId, 'data_file_id' => $file['id'], 'chart' => $chart,
+                'stats_json' => json_encode($stats, JSON_UNESCAPED_UNICODE),
+                'table_uri' => 'storage/mvp/table-' . $msId . '.json',
+                'figure_uri' => 'storage/mvp/figure-' . $msId . '.txt',
+                'created_at' => $this->now(),
+            ]);
+            Db::name('mvp_sections')->where('manuscript_id', $msId)->where('section_key', 'result')->update([
+                'placeholder' => 0, 'updated_at' => $this->now(),
+            ]);
+
+            return ['run_id' => $id];
+        }, true);
+    }
+
+    private function generateClaimsWizardDemo(int $userId, int $msId, array $ms): void
+    {
+        $row = Db::name('mvp_matrix_rows')->where('manuscript_id', $msId)->order('id')->find();
+        if (!$row) {
+            throw new PaperException('VALIDATION', '请先生成矩阵');
+        }
+        $run = Db::name('mvp_sandbox_runs')->where('manuscript_id', $msId)->order('id desc')->find();
+        $this->charge($userId, $msId, 'claims', function () use ($msId, $row, $run) {
+            Db::name('mvp_claims')->where('manuscript_id', $msId)->delete();
+            foreach (MockEngine::claims((int) $row['id'], $run ? (int) $run['id'] : null) as $i => $c) {
+                $c['manuscript_id'] = $msId;
+                $c['sort'] = $i;
+                Db::name('mvp_claims')->insert($c);
+            }
+
+            return ['ok' => 1];
+        }, true);
     }
 
     /** @param list<string> $cols */

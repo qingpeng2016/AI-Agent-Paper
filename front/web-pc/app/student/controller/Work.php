@@ -8,6 +8,7 @@ use app\aipaper\controller\Portal;
 use app\aipaper\service\Paper;
 use app\aipaper\service\PaperException;
 use app\aipaper\support\DemoSandbox;
+use app\aipaper\support\Text;
 use think\facade\Db;
 
 class Work extends Portal
@@ -47,7 +48,7 @@ class Work extends Portal
         $tpl = '';
         if (!empty($ms['requirement_snapshot_id'])) {
             $tplRow = Db::name('mvp_requirement_snapshots')->where('id', (int) $ms['requirement_snapshot_id'])->find();
-            $tpl = (string) ($tplRow['name_zh'] ?? '');
+            $tpl = Text::repairUtf8Mojibake((string) ($tplRow['name_zh'] ?? ''));
         }
         $verify = Db::name('mvp_verify_reports')->where('manuscript_id', $ms['id'])->order('id desc')->find();
         $verifyPass = '还没有核对';
@@ -72,10 +73,21 @@ class Work extends Portal
         [$paper, $ms] = $this->boot();
         if ($this->request->isPost()) {
             $act = (string) $this->request->post('act');
-            if ($act === 'next') {
-                $paper->confirmWizard($this->uid(), (int) $ms['id']);
-            } else {
-                $paper->wizard($this->uid(), (int) $ms['id'], (string) $this->request->post('step_key'));
+            try {
+                if ($act === 'next') {
+                    $paper->confirmWizard($this->uid(), (int) $ms['id']);
+                    $this->flashOk('已进入下一步');
+                } elseif ($act === 'mock_step') {
+                    $msg = $paper->wizardMockStep($this->uid(), (int) $ms['id'], true);
+                    $this->flashOk('Mock：' . $msg);
+                } elseif ($act === 'mock_all') {
+                    $msg = $paper->wizardMockThrough($this->uid(), (int) $ms['id']);
+                    $this->flashOk('一条龙 Mock 完成：' . $msg);
+                } else {
+                    $paper->wizard($this->uid(), (int) $ms['id'], (string) $this->request->post('step_key'));
+                }
+            } catch (PaperException $e) {
+                $this->flashError($e);
             }
             $this->redirect('/student/work/wizard.html?id=' . $ms['id']);
         }
@@ -262,11 +274,36 @@ class Work extends Portal
                 $paper->saveSection($this->uid(), (int) $ms['id'], $key, (string) $this->request->post('body_md'));
             }
         });
+        $sections = Db::name('mvp_sections')->where('manuscript_id', $ms['id'])->select()->toArray();
+        $snap = $paper->snapshot((int) $ms['pack_snapshot_id']);
+        $scene = $snap['scenes'][$ms['scene_key']] ?? [];
+        $order = $scene['section_keys'] ?? [];
+        usort($sections, static function (array $a, array $b) use ($order): int {
+            $ia = array_search($a['section_key'], $order, true);
+            $ib = array_search($b['section_key'], $order, true);
+            $ia = $ia === false ? 999 : (int) $ia;
+            $ib = $ib === false ? 999 : (int) $ib;
+
+            return $ia <=> $ib;
+        });
+        $activeSection = (string) $this->request->param('section', '');
+        if ($activeSection === '' && $sections !== []) {
+            $activeSection = (string) $sections[0]['section_key'];
+        }
+        $litVer = 0;
+        if (!empty($ms['literature_version_id'])) {
+            $litVer = (int) Db::name('mvp_literature_versions')->where('id', (int) $ms['literature_version_id'])->value('version_no');
+        }
+        $items = $paper->items((int) $ms['id']);
         $this->page($paper, $ms, 'write', [
-            'sections' => Db::name('mvp_sections')->where('manuscript_id', $ms['id'])->select()->toArray(),
+            'sections' => $sections,
+            'activeSection' => $activeSection,
+            'litVer' => $litVer,
+            'claimsOk' => Db::name('mvp_claims')->where('manuscript_id', $ms['id'])->count() > 0,
             'diffs' => Db::name('mvp_diffs')->where('manuscript_id', $ms['id'])->select()->toArray(),
             'terms' => Db::name('mvp_terms')->where('manuscript_id', $ms['id'])->select()->toArray(),
-            'items' => $paper->items((int) $ms['id']),
+            'items' => $items,
+            'citeCount' => count($items),
         ]);
     }
 

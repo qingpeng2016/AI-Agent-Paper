@@ -5,7 +5,7 @@ $parseLabels = ['parsed' => '已解析', 'needs_manual' => '待手补'];
 <h1>文献</h1>
 <div class="ops">
 <span class="tag">当前版本 <?= (int) ($ms['literature_version_id'] ?? 0) ?></span>
-<button type="button" data-open="lit-search-dialog">检索文献</button>
+<button type="button" class="paper-btn-primary" data-open="lit-search-dialog">检索文献</button>
 <button type="button" class="button-secondary" data-open="lit-upload-dialog">上传 PDF</button>
 <form method="post" class="inline-form"><input type="hidden" name="act" value="freeze"><button class="button-secondary" type="submit" data-confirm data-confirm-title="锁定文献版本" data-confirm-body="锁定后矩阵与写作将绑定此版本，确定？">锁定为新版本</button></form>
 </div>
