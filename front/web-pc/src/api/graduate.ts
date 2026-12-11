@@ -647,3 +647,215 @@ export const publicAdvisorApi = {
     })
   },
 }
+
+// ---------- 研究生/博士全生命周期：论文模式 · 投前预审包 · 科研快修箱 ----------
+
+export type GraduateModeChapter = { key: string; title: string; order: number }
+
+export type GraduateModeSpec = {
+  code: 'thesis_proposal' | 'zh_thesis' | 'en_journal' | 'zh_journal' | string
+  name: string
+  language: 'zh' | 'en'
+  citation_style: string
+  target_words: number
+  description: string
+  chapters: GraduateModeChapter[]
+}
+
+export type ManuscriptModeInfo = {
+  manuscript_id: number
+  title: string
+  mode: string
+  language: string
+  citation_style: string
+  target_words: number
+  modes: GraduateModeSpec[]
+}
+
+export type PreSubmitReport = {
+  id: number
+  manuscript_id: number
+  report_type: 'panel_5_review' | 'double_blind_scan' | 'cover_letter' | 'thesis_merge' | string
+  title: string
+  verdict: string
+  score: number
+  content_md: string
+  findings_json?: string
+  model_name: string
+  created_at: string
+}
+
+export type DoubleBlindLeak = {
+  category: string
+  severity: 'high' | 'warn' | string
+  section: string
+  snippet: string
+  suggestion: string
+}
+
+export type QuickToolCode =
+  | 'humanize_check'
+  | 'deep_read'
+  | 'academic_translate'
+  | 'academic_email'
+  | 'nsfc_grant'
+  | 'patent_disclosure'
+
+export type QuickToolRun = {
+  id: number
+  tool_code: QuickToolCode | string
+  tool_name: string
+  title: string
+  input_text: string
+  output_md: string
+  audit_json?: string
+  model_name: string
+  charged_tokens: number
+  created_at: string
+}
+
+export type QuickToolResult = {
+  tool_code: string
+  tool_name: string
+  output_md: string
+  audit: {
+    integrity?: {
+      passed: boolean
+      numbers_before: number
+      numbers_preserved: number
+      missing_numbers?: string[] | null
+      [k: string]: unknown
+    }
+    ai_score_before?: number
+    ai_score_after?: number
+  }
+  model_name: string
+  charged_tokens: number
+}
+
+export type CitationStyleInfo = {
+  code: string
+  name: string
+  kind: 'numeric' | 'author_year' | string
+  example: string
+  suitable: string
+}
+
+export type CitationPreview = {
+  style: string
+  author_year: boolean
+  references: string[]
+  cited_keys: string[]
+  unresolved_keys: string[]
+  in_text_sample: string
+  styles: CitationStyleInfo[]
+}
+
+export type ParadigmCard = {
+  code: string
+  name: string
+  maturity: 'mature' | 'beta' | 'experimental' | string
+  description: string
+  disciplines_hint: string
+  citation_default: string
+  hidden_modules: string[] | null
+  dropped_chapters: string[] | null
+  extra_chapters: { key: string; after: string; zh: string; en: string }[] | null
+  stat_tools: { name: string; built_in: boolean }[] | null
+  skill_codes: string[] | null
+  audit_rule_count: number
+}
+
+export type ManuscriptParadigmInfo = {
+  manuscript_id: number
+  paradigm: string
+  card: ParadigmCard | null
+  paradigms: ParadigmCard[]
+}
+
+export const lifecycleApi = {
+  getParadigm(manuscriptId: number | string) {
+    return req<ManuscriptParadigmInfo>(`/api/v1/paper/manuscripts/${manuscriptId}/paradigm`)
+  },
+  setParadigm(manuscriptId: number | string, paradigm: string, applySkeleton: boolean) {
+    return req<{ paradigm: string; card: ParadigmCard | null; citation_style: string; skeleton_saved: boolean }>(
+      `/api/v1/paper/manuscripts/${manuscriptId}/paradigm`,
+      { method: 'PUT', body: JSON.stringify({ paradigm, apply_skeleton: applySkeleton }) },
+    )
+  },
+  setCitationStyle(manuscriptId: number | string, style: string) {
+    return req<{ manuscript_id: number; citation_style: string }>(
+      `/api/v1/paper/manuscripts/${manuscriptId}/citation-style`,
+      { method: 'PUT', body: JSON.stringify({ style }) },
+    )
+  },
+  citationStyles() {
+    return req<{ items: CitationStyleInfo[] }>('/api/v1/paper/citation/styles')
+  },
+  previewCitations(manuscriptId: number | string, style?: string) {
+    const qs = new URLSearchParams({ manuscript_id: String(manuscriptId) })
+    if (style) qs.set('style', style)
+    return req<CitationPreview>(`/api/v1/paper/writing/citations/preview?${qs.toString()}`)
+  },
+  getMode(manuscriptId: number | string) {
+    return req<ManuscriptModeInfo>(`/api/v1/paper/manuscripts/${manuscriptId}/mode`)
+  },
+  setMode(manuscriptId: number | string, mode: string, applySkeleton: boolean) {
+    return req<{ mode: string; mode_name: string; language: string; citation_style: string; target_words: number; skeleton_saved: boolean }>(
+      `/api/v1/paper/manuscripts/${manuscriptId}/mode`,
+      { method: 'PUT', body: JSON.stringify({ mode, apply_skeleton: applySkeleton }) },
+    )
+  },
+  assembleThesis(
+    manuscriptId: number | string,
+    payload: { thesis_title?: string; source_manuscript_ids: number[]; extra_papers_text?: string; write_to_intro?: boolean },
+  ) {
+    return req<{ content_md: string; model_name: string; written: boolean }>(
+      `/api/v1/paper/manuscripts/${manuscriptId}/assemble-thesis`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    )
+  },
+  listReports(manuscriptId?: number | string) {
+    const qs = manuscriptId ? `?manuscript_id=${encodeURIComponent(String(manuscriptId))}` : ''
+    return req<{ items: PreSubmitReport[] }>(`/api/v1/paper/presubmit/reports${qs}`)
+  },
+  panelReview(payload: { manuscript_id: number; target_venue?: string }) {
+    return req<{ score: number; verdict: string; content_md: string; model_name: string }>(
+      '/api/v1/paper/presubmit/panel-review',
+      { method: 'POST', body: JSON.stringify(payload) },
+    )
+  },
+  doubleBlind(payload: { manuscript_id: number; author_name?: string; affiliation?: string }) {
+    return req<{ score: number; verdict: string; high_count: number; leaks: DoubleBlindLeak[]; content_md: string }>(
+      '/api/v1/paper/presubmit/double-blind',
+      { method: 'POST', body: JSON.stringify(payload) },
+    )
+  },
+  coverLetter(payload: {
+    manuscript_id: number
+    journal_name?: string
+    language?: 'en' | 'zh'
+    author_name?: string
+    affiliation?: string
+  }) {
+    return req<{ content_md: string; model_name: string }>('/api/v1/paper/presubmit/cover-letter', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+  exportBlindTable(manuscriptId: number | string) {
+    return downloadFile(
+      `/api/v1/paper/rebuttals/blind-table-docx?manuscript_id=${encodeURIComponent(String(manuscriptId))}`,
+      '盲审意见逐条修改对照表.docx',
+    )
+  },
+  quickHistory() {
+    return req<{ items: QuickToolRun[] }>('/api/v1/paper/quick-tools/history')
+  },
+  runQuickTool(payload: { tool_code: QuickToolCode; input: string; option?: string }) {
+    return req<QuickToolResult>('/api/v1/paper/quick-tools/run', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+}

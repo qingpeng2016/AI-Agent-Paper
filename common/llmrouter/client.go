@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qingpeng2016/ai-agent-paper/common/billing"
 	"gorm.io/gorm"
 )
 
@@ -37,6 +38,7 @@ type SceneRouting struct {
 }
 
 type CompleteRequest struct {
+	UserID       uint64
 	SceneCode    string
 	ManuscriptID uint64
 	SystemPrompt string
@@ -46,16 +48,21 @@ type CompleteRequest struct {
 }
 
 type CompleteResult struct {
-	Text          string
-	ModelName     string
-	ModelLabel    string
-	ProviderCode  string
-	ModelConfigID uint64
-	InTokens      int
-	OutTokens     int
-	LatencyMs     int64
-	UsedLiveLLM   bool
-	FallbackNote  string
+	Text               string
+	ModelName          string
+	ModelLabel         string
+	ProviderCode       string
+	ModelConfigID      uint64
+	InTokens           int
+	OutTokens          int
+	InputRatio         float64
+	OutputRatio        float64
+	ChargedTokens      int64
+	TokenBalanceAfter  int64
+	InsufficientTokens bool
+	LatencyMs          int64
+	UsedLiveLLM        bool
+	FallbackNote       string
 }
 
 var ErrNoLiveModel = errors.New("no active llm model with api_key configured")
@@ -142,7 +149,16 @@ func Complete(ctx context.Context, db *gorm.DB, req CompleteRequest) CompleteRes
 		}
 	}
 
+	if req.UserID > 0 {
+		if err := billing.CheckTokenPrecondition(db, req.UserID, 100); err != nil {
+			return CompleteResult{UsedLiveLLM: false, InsufficientTokens: true, FallbackNote: err.Error()}
+		}
+	}
+
 	res, callErr := invokeModel(ctx, cfg, sysPrompt, req.UserPrompt, temp, maxTok)
+	if callErr == nil {
+		ensureUsageTokens(sysPrompt, req.UserPrompt, &res)
+	}
 	recordCallLog(db, req.ManuscriptID, req.SceneCode, cfg, sysPrompt, req.UserPrompt, res, callErr)
 	if callErr != nil {
 		return CompleteResult{
@@ -156,6 +172,7 @@ func Complete(ctx context.Context, db *gorm.DB, req CompleteRequest) CompleteRes
 		}
 	}
 	res.UsedLiveLLM = true
+	settleUnifiedTokens(db, cfg, req, &res)
 	return res
 }
 
@@ -174,6 +191,11 @@ func CompleteWithModelID(ctx context.Context, db *gorm.DB, modelConfigID uint64,
 	if cfg == nil {
 		return Complete(ctx, db, req)
 	}
+	if req.UserID > 0 {
+		if err := billing.CheckTokenPrecondition(db, req.UserID, 100); err != nil {
+			return CompleteResult{UsedLiveLLM: false, InsufficientTokens: true, FallbackNote: err.Error()}
+		}
+	}
 	temp := req.Temperature
 	if temp <= 0 {
 		temp = 0.3
@@ -184,6 +206,9 @@ func CompleteWithModelID(ctx context.Context, db *gorm.DB, modelConfigID uint64,
 	}
 	sysPrompt := strings.TrimSpace(req.SystemPrompt)
 	res, callErr := invokeModel(ctx, cfg, sysPrompt, req.UserPrompt, temp, maxTok)
+	if callErr == nil {
+		ensureUsageTokens(sysPrompt, req.UserPrompt, &res)
+	}
 	recordCallLog(db, req.ManuscriptID, req.SceneCode, cfg, sysPrompt, req.UserPrompt, res, callErr)
 	if callErr != nil {
 		return CompleteResult{
@@ -197,7 +222,42 @@ func CompleteWithModelID(ctx context.Context, db *gorm.DB, modelConfigID uint64,
 		}
 	}
 	res.UsedLiveLLM = true
+	settleUnifiedTokens(db, cfg, req, &res)
 	return res
+}
+
+func ensureUsageTokens(sysPrompt, userPrompt string, res *CompleteResult) {
+	if res == nil {
+		return
+	}
+	if res.InTokens <= 0 {
+		res.InTokens = billing.EstimateTokens(sysPrompt + "\n" + userPrompt)
+	}
+	if res.OutTokens <= 0 && strings.TrimSpace(res.Text) != "" {
+		res.OutTokens = billing.EstimateTokens(res.Text)
+	}
+}
+
+func settleUnifiedTokens(db *gorm.DB, cfg *ModelConfig, req CompleteRequest, res *CompleteResult) {
+	if db == nil || cfg == nil || res == nil || req.UserID == 0 {
+		return
+	}
+	settled, err := billing.SettleTokenUsage(db, billing.TokenSettleInput{
+		UserID:       req.UserID,
+		ManuscriptID: req.ManuscriptID,
+		SceneCode:    req.SceneCode,
+		ActionName:   fmt.Sprintf("AI 推理 · %s", cfg.ModelName),
+		ModelName:    cfg.ModelName,
+		ProviderCode: cfg.ProviderCode,
+		RawInTokens:  res.InTokens,
+		RawOutTokens: res.OutTokens,
+	})
+	if err == nil {
+		res.InputRatio = settled.InputRatio
+		res.OutputRatio = settled.OutputRatio
+		res.ChargedTokens = settled.ChargedTokens
+		res.TokenBalanceAfter = settled.TokenBalanceAfter
+	}
 }
 
 // TestModel tests connectivity against a specific paper_llm_model_config row.

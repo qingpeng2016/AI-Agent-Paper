@@ -14,6 +14,9 @@ export type PaperModuleId =
   | 'personal-center'
   | 'environment'
   | 'course-report'
+  | 'presubmit-pack'
+  | 'quick-tools'
+  | 'oneclick'
 
 export type PaperModuleMeta = {
   id: PaperModuleId
@@ -48,6 +51,11 @@ export const PAPER_MODULES: PaperModuleMeta[] = [
     description: '选择目标会议/期刊、绑定稿本与投稿包、记录各轮投稿与审稿状态',
   },
   {
+    id: 'presubmit-pack',
+    label: '投前预审包',
+    description: '五人模拟审稿、双盲脱敏与 Desk-Reject 预检、Cover Letter 生成、小论文合集拼装毕业大论文',
+  },
+  {
     id: 'rebuttal',
     label: '审稿修回',
     description: '逐条拆解审稿人意见、AI 草拟学术回复、定位正文修改并导出 Response Letter',
@@ -78,6 +86,11 @@ export const PAPER_MODULES: PaperModuleMeta[] = [
     description: '查看与管理 active 论文列表，切换工作台当前论文（paper_manuscript）',
   },
   {
+    id: 'quick-tools',
+    label: '科研快修箱',
+    description: '免建项目即用：学术去 AI 味、中英学术互译、导师/期刊邮件、单篇难论文拆解、国自然本子审计、专利交底书',
+  },
+  {
     id: 'invite-rebate',
     label: '邀请返利',
     description: '推广域名、返佣等级、邀请成员与佣金提现（与会员中心一致）',
@@ -97,11 +110,18 @@ export const PAPER_MODULES: PaperModuleMeta[] = [
     label: '组会与汇报',
     description: '每周组会、论文精读、开题/中期/毕业答辩与课程汇报 PPT 大纲及讲稿工作台',
   },
+  {
+    id: 'oneclick',
+    label: '一键成文',
+    description: '用公开数据做一般会议或普刊：先确认数据可做，再锁定结果表，最后按这张表排列章节。模型未接入。',
+  },
 ]
 
 export type PaperModuleGroupId =
   | 'topic-experiment'
+  | 'one-click'
   | 'writing'
+  | 'quick-kit'
   | 'course-presentation'
   | 'resources'
 
@@ -114,6 +134,11 @@ export type PaperModuleGroup = {
 /** 侧栏二级菜单：一级 = 阶段，二级 = 具体模块 */
 export const PAPER_MODULE_GROUPS: PaperModuleGroup[] = [
   {
+    id: 'one-click',
+    label: '一键成文',
+    moduleIds: ['oneclick'],
+  },
+  {
     id: 'topic-experiment',
     label: 'AI科研全链路',
     moduleIds: [
@@ -121,6 +146,7 @@ export const PAPER_MODULE_GROUPS: PaperModuleGroup[] = [
       'literature-review',
       'experiment-planning',
       'paper-writing',
+      'presubmit-pack',
       'paper-submission',
       'rebuttal',
     ],
@@ -129,6 +155,11 @@ export const PAPER_MODULE_GROUPS: PaperModuleGroup[] = [
     id: 'writing',
     label: '论文与数据',
     moduleIds: ['my-manuscripts', 'user-literature', 'reading-matrix', 'data-chart-lab', 'figure-generation'],
+  },
+  {
+    id: 'quick-kit',
+    label: '科研快修箱',
+    moduleIds: ['quick-tools'],
   },
   {
     id: 'course-presentation',

@@ -26,8 +26,13 @@ func (h *PaperGraduateHandler) GetCommercialOverview(c *gin.Context) {
 		return
 	}
 
-	var walletBalance float64
-	_ = h.db.Table("users").Select("wallet_balance").Where("id = ?", uid).Scan(&walletBalance).Error
+	var userWallet struct {
+		WalletBalance float64 `gorm:"column:wallet_balance"`
+		TokenBalance  int64   `gorm:"column:token_balance"`
+	}
+	_ = h.db.Table("users").Select("wallet_balance, token_balance").Where("id = ?", uid).First(&userWallet).Error
+	walletBalance := userWallet.WalletBalance
+	tokenBalance := userWallet.TokenBalance
 
 	var membership struct {
 		PlanCode       string     `gorm:"column:plan_code" json:"plan_code"`
@@ -100,10 +105,14 @@ func (h *PaperGraduateHandler) GetCommercialOverview(c *gin.Context) {
 	h.db.Table("commercial_orders").Where("user_id = ?", uid).Order("id DESC").Limit(20).Find(&orders)
 
 	var usage []map[string]any
-	h.db.Table("commercial_usage_ledger").Where("user_id = ?", uid).Order("id DESC").Limit(30).Find(&usage)
+	h.db.Table("commercial_usage_ledger").Where("user_id = ?", uid).Order("id DESC").Limit(40).Find(&usage)
+
+	var tokenRatios []billing.ModelTokenRatio
+	h.db.Table("commercial_model_token_ratios").Where("is_enabled = 1").Order("sort_order ASC, id ASC").Find(&tokenRatios)
 
 	okJSON(c, gin.H{
 		"wallet_balance": walletBalance,
+		"token_balance":  tokenBalance,
 		"membership": gin.H{
 			"plan_code":        membership.PlanCode,
 			"plan_name":        membership.PlanName,
@@ -112,11 +121,12 @@ func (h *PaperGraduateHandler) GetCommercialOverview(c *gin.Context) {
 			"expires_at":       membership.ExpiresAt,
 			"is_active":        isActiveMember,
 		},
-		"plans":    plans,
-		"channels": channels,
-		"quotas":   quotas,
-		"orders":   orders,
-		"usage":    usage,
+		"plans":        plans,
+		"channels":     channels,
+		"quotas":       quotas,
+		"token_ratios": tokenRatios,
+		"orders":       orders,
+		"usage":        usage,
 	})
 }
 
@@ -141,6 +151,7 @@ func (h *PaperGraduateHandler) CreateCommercialOrder(c *gin.Context) {
 		Name         string  `gorm:"column:name"`
 		PriceYuan    float64 `gorm:"column:price_yuan"`
 		GrantBalance float64 `gorm:"column:grant_balance"`
+		GrantTokens  int64   `gorm:"column:grant_tokens"`
 		IsEnabled    bool    `gorm:"column:is_enabled"`
 	}
 	if err := h.db.Table("commercial_plans").Where("id = ? AND is_enabled = 1", req.PlanID).First(&plan).Error; err != nil {
@@ -178,6 +189,7 @@ func (h *PaperGraduateHandler) CreateCommercialOrder(c *gin.Context) {
 		"discount_yuan": discount,
 		"payable_yuan":  payable,
 		"grant_balance": plan.GrantBalance,
+		"grant_tokens":  plan.GrantTokens,
 		"status":        "pending",
 	}
 	if err := h.db.Table("commercial_orders").Create(rec).Error; err != nil {
@@ -244,14 +256,18 @@ func (h *PaperGraduateHandler) PayCommercialOrder(c *gin.Context) {
 			errJSON(c, http.StatusBadRequest, err.Error())
 			return
 		}
-		var newBal float64
-		_ = h.db.Table("users").Select("wallet_balance").Where("id = ?", uid).Scan(&newBal).Error
+		var newWallet struct {
+			WalletBalance float64 `gorm:"column:wallet_balance"`
+			TokenBalance  int64   `gorm:"column:token_balance"`
+		}
+		_ = h.db.Table("users").Select("wallet_balance, token_balance").Where("id = ?", uid).First(&newWallet).Error
 		okJSON(c, gin.H{
 			"paid":           true,
 			"mode":           "sandbox",
 			"order_no":       ord.OrderNo,
-			"wallet_balance": newBal,
-			"message":        "沙箱支付成功，算力余额与会员权益已实时到账！",
+			"wallet_balance": newWallet.WalletBalance,
+			"token_balance":  newWallet.TokenBalance,
+			"message":        "沙箱支付成功，统一 Token、算力余额与会员权益已实时到账！",
 		})
 		return
 	}
@@ -276,6 +292,7 @@ func (h *AdminHandler) GetCommercialOverview(c *gin.Context) {
 	var todayRevenue float64
 	var activeMembers int64
 	var totalUsage int64
+	var totalChargedTokens int64
 
 	h.db.Table("commercial_orders").Select("COALESCE(SUM(payable_yuan), 0)").Where("status = 'paid'").Scan(&totalRevenue)
 	h.db.Table("commercial_orders").Where("status = 'paid'").Count(&paidOrders)
@@ -283,6 +300,7 @@ func (h *AdminHandler) GetCommercialOverview(c *gin.Context) {
 	h.db.Table("commercial_orders").Select("COALESCE(SUM(payable_yuan), 0)").Where("status = 'paid' AND paid_at >= ?", todayStart).Scan(&todayRevenue)
 	h.db.Table("commercial_user_memberships").Where("expires_at > NOW()").Count(&activeMembers)
 	h.db.Table("commercial_usage_ledger").Count(&totalUsage)
+	h.db.Table("commercial_usage_ledger").Select("COALESCE(SUM(charged_tokens), 0)").Scan(&totalChargedTokens)
 
 	var plans []map[string]any
 	h.db.Table("commercial_plans").Order("sort_order ASC, id ASC").Find(&plans)
@@ -309,19 +327,24 @@ func (h *AdminHandler) GetCommercialOverview(c *gin.Context) {
 	var usage []map[string]any
 	h.db.Table("commercial_usage_ledger").Order("id DESC").Limit(50).Find(&usage)
 
+	var tokenRatios []billing.ModelTokenRatio
+	h.db.Table("commercial_model_token_ratios").Order("sort_order ASC, id ASC").Find(&tokenRatios)
+
 	okJSON(c, gin.H{
 		"kpi": gin.H{
-			"total_revenue":  totalRevenue,
-			"today_revenue":  todayRevenue,
-			"paid_orders":    paidOrders,
-			"active_members": activeMembers,
-			"total_usage":    totalUsage,
+			"total_revenue":        totalRevenue,
+			"today_revenue":        todayRevenue,
+			"paid_orders":          paidOrders,
+			"active_members":       activeMembers,
+			"total_usage":          totalUsage,
+			"total_charged_tokens": totalChargedTokens,
 		},
-		"plans":    plans,
-		"channels": channels,
-		"pricing":  pricing,
-		"orders":   orders,
-		"usage":    usage,
+		"plans":        plans,
+		"channels":     channels,
+		"pricing":      pricing,
+		"token_ratios": tokenRatios,
+		"orders":       orders,
+		"usage":        usage,
 	})
 }
 
@@ -335,6 +358,7 @@ func (h *AdminHandler) SaveCommercialPlan(c *gin.Context) {
 		PriceYuan      float64  `json:"price_yuan"`
 		OriginalYuan   float64  `json:"original_yuan"`
 		GrantBalance   float64  `json:"grant_balance"`
+		GrantTokens    int64    `json:"grant_tokens"`
 		DurationDays   int      `json:"duration_days"`
 		SeatLimit      int      `json:"seat_limit"`
 		DailyFreeBonus int      `json:"daily_free_bonus"`
@@ -379,6 +403,7 @@ func (h *AdminHandler) SaveCommercialPlan(c *gin.Context) {
 		"price_yuan":       req.PriceYuan,
 		"original_yuan":    req.OriginalYuan,
 		"grant_balance":    req.GrantBalance,
+		"grant_tokens":     req.GrantTokens,
 		"duration_days":    req.DurationDays,
 		"seat_limit":       req.SeatLimit,
 		"daily_free_bonus": req.DailyFreeBonus,
@@ -504,6 +529,7 @@ func (h *AdminHandler) RefundOrderAdmin(c *gin.Context) {
 		OrderNo      string  `gorm:"column:order_no"`
 		UserID       uint64  `gorm:"column:user_id"`
 		GrantBalance float64 `gorm:"column:grant_balance"`
+		GrantTokens  int64   `gorm:"column:grant_tokens"`
 		Status       string  `gorm:"column:status"`
 	}
 	if err := tx.Table("commercial_orders").Where("id = ?", id).First(&ord).Error; err != nil {
@@ -536,8 +562,131 @@ func (h *AdminHandler) RefundOrderAdmin(c *gin.Context) {
 			"remark":        fmt.Sprintf("超管退款冲正（单号 %s）", ord.OrderNo),
 		})
 	}
+	if ord.GrantTokens > 0 {
+		var tokBal int64
+		tx.Table("users").Select("token_balance").Where("id = ?", ord.UserID).Scan(&tokBal)
+		newTok := tokBal - ord.GrantTokens
+		if newTok < 0 {
+			newTok = 0
+		}
+		tx.Table("users").Where("id = ?", ord.UserID).Update("token_balance", newTok)
+	}
 	tx.Commit()
 	okJSON(c, gin.H{"refunded": true})
+}
+
+// ==================== Super Admin Model Token Ratio Mapping CRUD ====================
+
+func (h *AdminHandler) SaveModelTokenRatio(c *gin.Context) {
+	var req struct {
+		ID              uint64  `json:"id"`
+		ModelPattern    string  `json:"model_pattern"`
+		DisplayName     string  `json:"display_name"`
+		ProviderHint    string  `json:"provider_hint"`
+		InputRatio      float64 `json:"input_ratio"`
+		OutputRatio     float64 `json:"output_ratio"`
+		MinChargeTokens int     `json:"min_charge_tokens"`
+		SortOrder       int     `json:"sort_order"`
+		IsEnabled       *bool   `json:"is_enabled"`
+		Remark          string  `json:"remark"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		errJSON(c, http.StatusBadRequest, "参数格式错误")
+		return
+	}
+	req.ModelPattern = strings.TrimSpace(req.ModelPattern)
+	if req.ModelPattern == "" {
+		errJSON(c, http.StatusBadRequest, "请填写模型名称或前缀通配符（如 deepseek-chat / claude-sonnet*）")
+		return
+	}
+	if req.InputRatio < 0 || req.OutputRatio < 0 {
+		errJSON(c, http.StatusBadRequest, "折算倍率不能为负数")
+		return
+	}
+	if req.DisplayName == "" {
+		req.DisplayName = req.ModelPattern
+	}
+	enabled := 1
+	if req.IsEnabled != nil && !*req.IsEnabled {
+		enabled = 0
+	}
+	payload := map[string]any{
+		"model_pattern":     req.ModelPattern,
+		"display_name":      strings.TrimSpace(req.DisplayName),
+		"provider_hint":     strings.TrimSpace(req.ProviderHint),
+		"input_ratio":       req.InputRatio,
+		"output_ratio":      req.OutputRatio,
+		"min_charge_tokens": req.MinChargeTokens,
+		"sort_order":        req.SortOrder,
+		"is_enabled":        enabled,
+		"remark":            strings.TrimSpace(req.Remark),
+	}
+	if req.ID > 0 {
+		if err := h.db.Table("commercial_model_token_ratios").Where("id = ?", req.ID).Updates(payload).Error; err != nil {
+			errJSON(c, http.StatusBadRequest, "更新模型倍率失败："+err.Error())
+			return
+		}
+		okJSON(c, gin.H{"id": req.ID, "updated": true})
+		return
+	}
+	if err := h.db.Table("commercial_model_token_ratios").Create(payload).Error; err != nil {
+		errJSON(c, http.StatusBadRequest, "新增模型倍率失败："+err.Error())
+		return
+	}
+	okJSON(c, gin.H{"saved": true})
+}
+
+func (h *AdminHandler) DeleteModelTokenRatio(c *gin.Context) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		errJSON(c, http.StatusBadRequest, "无效 ID")
+		return
+	}
+	h.db.Table("commercial_model_token_ratios").Where("id = ?", id).Delete(nil)
+	okJSON(c, gin.H{"deleted": true})
+}
+
+func (h *AdminHandler) SimulateModelTokenCharge(c *gin.Context) {
+	var req struct {
+		ModelName    string `json:"model_name"`
+		ProviderCode string `json:"provider_code"`
+		RawInTokens  int    `json:"raw_in_tokens"`
+		RawOutTokens int    `json:"raw_out_tokens"`
+		ApplyUserID  uint64 `json:"apply_user_id"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		errJSON(c, http.StatusBadRequest, "参数错误")
+		return
+	}
+	if req.ApplyUserID > 0 {
+		settled, err := billing.SettleTokenUsage(h.db, billing.TokenSettleInput{
+			UserID:       req.ApplyUserID,
+			SceneCode:    "token_ratio_test",
+			ActionName:   fmt.Sprintf("模型倍率实测 · %s", req.ModelName),
+			ModelName:    req.ModelName,
+			ProviderCode: req.ProviderCode,
+			RawInTokens:  req.RawInTokens,
+			RawOutTokens: req.RawOutTokens,
+		})
+		if err != nil {
+			errJSON(c, http.StatusInternalServerError, err.Error())
+			return
+		}
+		okJSON(c, settled)
+		return
+	}
+	ratio := billing.ResolveModelRatio(h.db, req.ModelName, req.ProviderCode)
+	charged := billing.ComputeChargedTokens(req.RawInTokens, req.RawOutTokens, ratio)
+	okJSON(c, gin.H{
+		"matched_pattern":   ratio.ModelPattern,
+		"display_name":      ratio.DisplayName,
+		"input_ratio":       ratio.InputRatio,
+		"output_ratio":      ratio.OutputRatio,
+		"min_charge_tokens": ratio.MinChargeTokens,
+		"raw_in_tokens":     req.RawInTokens,
+		"raw_out_tokens":    req.RawOutTokens,
+		"charged_tokens":    charged,
+	})
 }
 
 // ==================== Skill URL / Markdown Upload Hot-Import ====================

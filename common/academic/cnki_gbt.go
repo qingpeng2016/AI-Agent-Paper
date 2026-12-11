@@ -318,3 +318,31 @@ func FormatGBT7714(authorsYear, title, tagsOrVenue, bibKey string) string {
 	}
 	return fmt.Sprintf("%s. %s[%s]. %s. (@%s)", authors, strings.TrimSpace(title), docType, year, bibKey)
 }
+
+// FormatIEEE formats a reading matrix entry into IEEE-style reference syntax:
+// e.g. `Zhang San, Li Si, "Title," Venue, 2025. (@key)`
+func FormatIEEE(authorsYear, title, tagsOrVenue, bibKey string) string {
+	year := year4Re.FindString(authorsYear)
+	authors := strings.TrimSpace(authorsYear)
+	if year != "" {
+		authors = strings.TrimSpace(strings.TrimRight(strings.ReplaceAll(authors, year, ""), ",， ·-()（）"))
+	}
+	if authors == "" {
+		authors = "Anon."
+	}
+	if year == "" {
+		year = "2026"
+	}
+	venue := ""
+	for _, p := range strings.Split(tagsOrVenue, ",") {
+		t := strings.TrimSpace(p)
+		if t != "" && !strings.EqualFold(t, "pdf-import") && !strings.EqualFold(t, "doi-import") && !strings.EqualFold(t, "bibtex") {
+			venue = t
+			break
+		}
+	}
+	if venue != "" {
+		return fmt.Sprintf("%s, \"%s,\" %s, %s. (@%s)", authors, strings.TrimSpace(title), venue, year, bibKey)
+	}
+	return fmt.Sprintf("%s, \"%s,\" %s. (@%s)", authors, strings.TrimSpace(title), year, bibKey)
+}

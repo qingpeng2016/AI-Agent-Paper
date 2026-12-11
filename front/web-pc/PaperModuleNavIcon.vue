@@ -92,6 +92,22 @@ defineProps<{
       <path d="M8 19h8M12 17v2" />
       <path d="M7 9h10M7 12h6" opacity="0.55" />
     </template>
+    <!-- 投前预审包：盾牌勾选 -->
+    <template v-else-if="moduleId === 'presubmit-pack'">
+      <path d="M12 3 4.5 6v5.5c0 4.4 3.1 8 7.5 9.5 4.4-1.5 7.5-5.1 7.5-9.5V6L12 3z" />
+      <path d="m8.5 12 2.5 2.5L15.5 10" />
+    </template>
+    <!-- 科研快修箱：工具箱 -->
+    <template v-else-if="moduleId === 'quick-tools'">
+      <rect x="3" y="8" width="18" height="12" rx="2" />
+      <path d="M9 8V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18M11 13v2h2v-2" />
+    </template>
+    <!-- 一键成文 -->
+    <template v-else-if="moduleId === 'oneclick'">
+      <ellipse cx="12" cy="6" rx="7" ry="3" />
+      <path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6" />
+      <path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6" />
+    </template>
     <!-- 环境配置：齿轮 -->
     <template v-else-if="moduleId === 'environment'">
       <circle cx="12" cy="12" r="3" />

@@ -8,10 +8,17 @@ const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void }>()
 
 const loading = ref(false)
 const payingPlanId = ref(0)
-const activeSubTab = ref<'plans' | 'quotas' | 'history'>('plans')
+const activeSubTab = ref<'plans' | 'ratios' | 'quotas' | 'history'>('plans')
 const overview = ref<any>(null)
 const selectedChannel = ref('sandbox_instant')
 const couponCode = ref('')
+
+function fmtTokens(n?: number) {
+  const v = Number(n || 0)
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`
+  if (v >= 10_000) return `${(v / 10_000).toFixed(1)}万`
+  return v.toLocaleString()
+}
 
 function fmtTime(t?: string | null) {
   if (!t) return '-'
@@ -83,9 +90,9 @@ async function buyPlan(plan: any) {
           <span v-if="overview.membership?.expires_at" class="acc-sub">有效期至 {{ fmtTime(overview.membership.expires_at).slice(0, 10) }}</span>
         </div>
         <div class="acc-item">
-          <span class="acc-k">可用算力余额</span>
-          <strong class="acc-v money">¥{{ Number(overview.wallet_balance || 0).toFixed(2) }}</strong>
-          <span class="acc-sub">每日免费额度用完后按次扣减</span>
+          <span class="acc-k">统一平台 Token 余额</span>
+          <strong class="acc-v money">{{ fmtTokens(overview.token_balance) }} Tokens</strong>
+          <span class="acc-sub">按不同模型映射倍率实时扣除（钱包余额 ¥{{ Number(overview.wallet_balance || 0).toFixed(2) }}）</span>
         </div>
         <div class="acc-item">
           <span class="acc-k">会员每日额外赠额</span>
@@ -97,13 +104,16 @@ async function buyPlan(plan: any) {
       <!-- 子切换 -->
       <div class="sub-tabs">
         <button type="button" class="sub-tab" :class="{ active: activeSubTab === 'plans' }" @click="activeSubTab = 'plans'">
-          购买套餐与算力包
+          购买套餐与 Token 包
+        </button>
+        <button type="button" class="sub-tab" :class="{ active: activeSubTab === 'ratios' }" @click="activeSubTab = 'ratios'">
+          ⚖️ 多模型 Token 倍率表
         </button>
         <button type="button" class="sub-tab" :class="{ active: activeSubTab === 'quotas' }" @click="activeSubTab = 'quotas'">
           今日免费配额明细
         </button>
         <button type="button" class="sub-tab" :class="{ active: activeSubTab === 'history' }" @click="activeSubTab = 'history'">
-          我的订单与消费账单
+          我的订单与 Token 账单
         </button>
       </div>
 
@@ -139,7 +149,7 @@ async function buyPlan(plan: any) {
               <span class="yen">¥</span>
               <strong>{{ Number(p.price_yuan).toFixed(0) }}</strong>
               <span v-if="Number(p.original_yuan) > Number(p.price_yuan)" class="orig">¥{{ Number(p.original_yuan).toFixed(0) }}</span>
-              <span class="grant">含 ¥{{ Number(p.grant_balance).toFixed(0) }} 算力</span>
+              <span class="grant">含 {{ fmtTokens(p.grant_tokens) }} Token</span>
             </div>
             <ul class="plan-feats">
               <li v-for="(f, idx) in p.features || []" :key="idx">✓ {{ f }}</li>
@@ -154,6 +164,24 @@ async function buyPlan(plan: any) {
             </el-button>
           </article>
         </div>
+      </div>
+
+      <!-- Tab 1.5: 多模型统一 Token 折算倍率透明表 -->
+      <div v-if="activeSubTab === 'ratios' && overview">
+        <div style="margin-bottom: 10px; font-size: 12.5px; color: #475569; background: #f5f3ff; border: 1px solid #e0e7ff; border-radius: 10px; padding: 10px 12px">
+          您只需充值统一平台 Token；调用不同大模型后按公式 <strong>扣除统一 Token = ⌈模型输入 Token × 输入倍率 + 模型输出 Token × 输出倍率⌉</strong> 实时透明结算。
+        </div>
+        <el-table :data="overview.token_ratios || []" stripe size="small">
+          <el-table-column prop="display_name" label="模型名称" min-width="210" />
+          <el-table-column prop="model_pattern" label="匹配标识" width="150" />
+          <el-table-column label="输入倍率" width="95">
+            <template #default="{ row }"><el-tag size="small" type="primary" effect="plain">{{ Number(row.input_ratio).toFixed(2) }}x</el-tag></template>
+          </el-table-column>
+          <el-table-column label="输出倍率" width="95">
+            <template #default="{ row }"><el-tag size="small" type="warning" effect="plain">{{ Number(row.output_ratio).toFixed(2) }}x</el-tag></template>
+          </el-table-column>
+          <el-table-column prop="remark" label="适用场景说明" min-width="180" show-overflow-tooltip />
+        </el-table>
       </div>
 
       <!-- Tab 2: 今日免费配额 -->
@@ -200,17 +228,27 @@ async function buyPlan(plan: any) {
           </el-table-column>
         </el-table>
 
-        <h4 style="margin: 16px 0 8px; color: #1e1b4b">最近功能调用账单</h4>
+        <h4 style="margin: 16px 0 8px; color: #1e1b4b">最近模型 Token 消耗与功能调用账单</h4>
         <el-table :data="overview.usage || []" stripe size="small" empty-text="暂无消费记录">
-          <el-table-column prop="action_name" label="功能" min-width="190" />
-          <el-table-column prop="remark" label="备注" min-width="160" show-overflow-tooltip />
-          <el-table-column label="扣费" width="100">
+          <el-table-column label="功能 / 模型" min-width="190">
             <template #default="{ row }">
-              <el-tag v-if="row.is_free_quota" size="small" type="success" effect="plain">免费配额</el-tag>
+              <div>{{ row.action_name }}</div>
+              <div v-if="row.model_name" style="font-size: 11px; color: #64748b">
+                {{ row.model_name }} · 输入 {{ row.raw_in_tokens }}×{{ Number(row.input_ratio).toFixed(1) }} + 输出 {{ row.raw_out_tokens }}×{{ Number(row.output_ratio).toFixed(1) }}
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column prop="remark" label="备注" min-width="150" show-overflow-tooltip />
+          <el-table-column label="扣减" width="120">
+            <template #default="{ row }">
+              <strong v-if="row.billing_type === 'token' || Number(row.charged_tokens) > 0" style="color: #4f46e5">
+                -{{ Number(row.charged_tokens || 0).toLocaleString() }} Tok
+              </strong>
+              <el-tag v-else-if="row.is_free_quota" size="small" type="success" effect="plain">免费配额</el-tag>
               <strong v-else style="color: #dc2626">-¥{{ Number(row.charged_yuan).toFixed(2) }}</strong>
             </template>
           </el-table-column>
-          <el-table-column label="时间" width="150">
+          <el-table-column label="时间" width="145">
             <template #default="{ row }">{{ fmtTime(row.created_at) }}</template>
           </el-table-column>
         </el-table>

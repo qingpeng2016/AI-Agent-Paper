@@ -165,6 +165,7 @@ func SettleOrder(db *gorm.DB, orderID uint64, tradeNo string) error {
 		PlanID       uint64  `gorm:"column:plan_id"`
 		PlanName     string  `gorm:"column:plan_name"`
 		GrantBalance float64 `gorm:"column:grant_balance"`
+		GrantTokens  int64   `gorm:"column:grant_tokens"`
 		Status       string  `gorm:"column:status"`
 	}
 	if err := tx.Table("commercial_orders").Where("id = ?", orderID).First(&ord).Error; err != nil {
@@ -192,7 +193,7 @@ func SettleOrder(db *gorm.DB, orderID uint64, tradeNo string) error {
 		return err
 	}
 
-	// Credit wallet balance
+	// Credit wallet balance & unified platform tokens
 	var bal float64
 	_ = tx.Table("users").Select("wallet_balance").Where("id = ?", ord.UserID).Scan(&bal).Error
 	newBal := bal + ord.GrantBalance
@@ -209,8 +210,15 @@ func SettleOrder(db *gorm.DB, orderID uint64, tradeNo string) error {
 			"balance_after": newBal,
 			"ref_type":      "commercial_order",
 			"ref_id":        ord.ID,
-			"remark":        fmt.Sprintf("购买「%s」到账（单号 %s）", ord.PlanName, ord.OrderNo),
+			"remark":        fmt.Sprintf("购买「%s」到账（单号 %s，含 %d 统一Token）", ord.PlanName, ord.OrderNo, ord.GrantTokens),
 		}).Error
+	}
+	if ord.GrantTokens > 0 {
+		if err := tx.Table("users").Where("id = ?", ord.UserID).
+			Update("token_balance", gorm.Expr("token_balance + ?", ord.GrantTokens)).Error; err != nil {
+			tx.Rollback()
+			return err
+		}
 	}
 
 	// Activate / extend membership if plan has duration_days > 0

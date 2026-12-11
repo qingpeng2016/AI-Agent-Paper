@@ -268,13 +268,33 @@ export const adminApi = {
         paid_orders: number
         active_members: number
         total_usage: number
+        total_charged_tokens?: number
       }
       plans: any[]
       channels: any[]
       pricing: any[]
+      token_ratios: any[]
       orders: any[]
       usage: any[]
     }>('/api/v1/admin/commercial/overview')
+  },
+  saveModelTokenRatio(payload: any) {
+    return adminReq('/api/v1/admin/commercial/token-ratios', { method: 'POST', body: JSON.stringify(payload) })
+  },
+  deleteModelTokenRatio(id: number) {
+    return adminReq(`/api/v1/admin/commercial/token-ratios/${id}`, { method: 'DELETE' })
+  },
+  simulateModelTokenCharge(payload: {
+    model_name: string
+    provider_code?: string
+    raw_in_tokens: number
+    raw_out_tokens: number
+    apply_user_id?: number
+  }) {
+    return adminReq<any>('/api/v1/admin/commercial/token-ratios/simulate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
   },
   saveCommercialPlan(payload: any) {
     return adminReq('/api/v1/admin/commercial/plans', { method: 'POST', body: JSON.stringify(payload) })

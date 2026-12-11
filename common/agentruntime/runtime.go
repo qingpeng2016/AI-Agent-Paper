@@ -62,14 +62,20 @@ type RunResult struct {
 	SkillDisplayName string   `json:"skill_display_name"`
 	ModelConfigID    uint64   `json:"model_config_id"`
 	ModelName        string   `json:"model_name"`
-	UsedLiveLLM      bool     `json:"used_live_llm"`
-	FallbackNote     string   `json:"fallback_note"`
-	Layer1CatalogN   int      `json:"layer1_catalog_count"`
-	Layer1Preview    []string `json:"layer1_catalog_preview"`
-	Layer2Chars      int      `json:"layer2_skill_md_chars"`
-	AllowedTools     []string `json:"allowed_tools"`
-	Output           string   `json:"output"`
-	LatencyMs        int64    `json:"latency_ms"`
+	UsedLiveLLM       bool     `json:"used_live_llm"`
+	FallbackNote      string   `json:"fallback_note"`
+	RawInTokens       int      `json:"raw_in_tokens"`
+	RawOutTokens      int      `json:"raw_out_tokens"`
+	InputRatio        float64  `json:"input_ratio"`
+	OutputRatio       float64  `json:"output_ratio"`
+	ChargedTokens     int64    `json:"charged_tokens"`
+	TokenBalanceAfter int64    `json:"token_balance_after"`
+	Layer1CatalogN    int      `json:"layer1_catalog_count"`
+	Layer1Preview     []string `json:"layer1_catalog_preview"`
+	Layer2Chars       int      `json:"layer2_skill_md_chars"`
+	AllowedTools      []string `json:"allowed_tools"`
+	Output            string   `json:"output"`
+	LatencyMs         int64    `json:"latency_ms"`
 }
 
 type HeterogeneityStatus struct {
@@ -227,6 +233,7 @@ func RunSkill(ctx context.Context, db *gorm.DB, req RunRequest) (RunResult, erro
 	}
 
 	llmRes := llmrouter.CompleteWithModelID(ctx, db, agent.ModelConfigID, llmrouter.CompleteRequest{
+		UserID:       req.UserID,
 		SceneCode:    sceneCode,
 		ManuscriptID: req.ManuscriptID,
 		SystemPrompt: sysPrompt,
@@ -234,6 +241,9 @@ func RunSkill(ctx context.Context, db *gorm.DB, req RunRequest) (RunResult, erro
 		Temperature:  agent.Temperature,
 		MaxTokens:    agent.MaxTokens,
 	})
+	if llmRes.InsufficientTokens {
+		return RunResult{}, errors.New(llmRes.FallbackNote)
+	}
 
 	output := llmRes.Text
 	if !llmRes.UsedLiveLLM {
@@ -243,21 +253,27 @@ func RunSkill(ctx context.Context, db *gorm.DB, req RunRequest) (RunResult, erro
 
 	tools := splitCSV(activeSkill.AllowedTools)
 	res := RunResult{
-		AgentCode:        agent.Code,
-		AgentName:        agent.Name,
-		AccessMode:       agent.AccessMode,
-		SkillCode:        activeSkill.Code,
-		SkillDisplayName: activeSkill.DisplayName,
-		ModelConfigID:    llmRes.ModelConfigID,
-		ModelName:        llmRes.ModelName,
-		UsedLiveLLM:      llmRes.UsedLiveLLM,
-		FallbackNote:     llmRes.FallbackNote,
-		Layer1CatalogN:   len(mounted),
-		Layer1Preview:    layer1Preview,
-		Layer2Chars:      len([]rune(activeSkill.SkillMD)),
-		AllowedTools:     tools,
-		Output:           output,
-		LatencyMs:        latency,
+		AgentCode:         agent.Code,
+		AgentName:         agent.Name,
+		AccessMode:        agent.AccessMode,
+		SkillCode:         activeSkill.Code,
+		SkillDisplayName:  activeSkill.DisplayName,
+		ModelConfigID:     llmRes.ModelConfigID,
+		ModelName:         llmRes.ModelName,
+		UsedLiveLLM:       llmRes.UsedLiveLLM,
+		FallbackNote:      llmRes.FallbackNote,
+		RawInTokens:       llmRes.InTokens,
+		RawOutTokens:      llmRes.OutTokens,
+		InputRatio:        llmRes.InputRatio,
+		OutputRatio:       llmRes.OutputRatio,
+		ChargedTokens:     llmRes.ChargedTokens,
+		TokenBalanceAfter: llmRes.TokenBalanceAfter,
+		Layer1CatalogN:    len(mounted),
+		Layer1Preview:     layer1Preview,
+		Layer2Chars:       len([]rune(activeSkill.SkillMD)),
+		AllowedTools:      tools,
+		Output:            output,
+		LatencyMs:         latency,
 	}
 
 	RecordRun(db, agent.Code, activeSkill.Code, llmRes.ModelName, req.ManuscriptID, req.UserID, llmRes.UsedLiveLLM, len(mounted), req.Input, output, int(latency), "success")

@@ -10,12 +10,43 @@ const kpi = ref({
   paid_orders: 0,
   active_members: 0,
   total_usage: 0,
+  total_charged_tokens: 0,
 })
 const plans = ref<any[]>([])
 const channels = ref<any[]>([])
 const pricing = ref<any[]>([])
+const tokenRatios = ref<any[]>([])
 const orders = ref<any[]>([])
 const usage = ref<any[]>([])
+
+const ratioModal = reactive({
+  visible: false,
+  id: 0,
+  model_pattern: '',
+  display_name: '',
+  provider_hint: '',
+  input_ratio: 1.0,
+  output_ratio: 2.0,
+  min_charge_tokens: 100,
+  sort_order: 50,
+  is_enabled: true,
+  remark: '',
+})
+
+const simForm = reactive({
+  model_name: 'claude-sonnet-4',
+  provider_code: 'anthropic',
+  raw_in_tokens: 2000,
+  raw_out_tokens: 1000,
+})
+const simResult = ref<any>(null)
+
+function fmtTokens(n?: number) {
+  const v = Number(n || 0)
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`
+  if (v >= 10_000) return `${(v / 10_000).toFixed(1)}万`
+  return v.toLocaleString()
+}
 
 const planModal = reactive({
   visible: false,
@@ -27,6 +58,7 @@ const planModal = reactive({
   price_yuan: 99,
   original_yuan: 199,
   grant_balance: 120,
+  grant_tokens: 6000000,
   duration_days: 180,
   seat_limit: 1,
   daily_free_bonus: 30,
@@ -44,10 +76,17 @@ async function loadAll() {
   loading.value = true
   try {
     const res = await adminApi.getCommercialOverview()
-    kpi.value = res.kpi || kpi.value
+    kpi.value = { ...kpi.value, ...(res.kpi || {}) }
     plans.value = res.plans || []
     channels.value = (res.channels || []).map((c: any) => ({ ...c, is_enabled: !!c.is_enabled }))
     pricing.value = (res.pricing || []).map((p: any) => ({ ...p, is_enabled: !!p.is_enabled }))
+    tokenRatios.value = (res.token_ratios || []).map((r: any) => ({
+      ...r,
+      input_ratio: Number(r.input_ratio || 0),
+      output_ratio: Number(r.output_ratio || 0),
+      min_charge_tokens: Number(r.min_charge_tokens || 0),
+      is_enabled: !!r.is_enabled,
+    }))
     orders.value = res.orders || []
     usage.value = res.usage || []
   } catch (e) {
@@ -68,6 +107,7 @@ function openCreatePlan() {
     price_yuan: 99,
     original_yuan: 199,
     grant_balance: 120,
+    grant_tokens: 6000000,
     duration_days: 180,
     seat_limit: 1,
     daily_free_bonus: 30,
@@ -95,6 +135,7 @@ function openEditPlan(p: any) {
     price_yuan: Number(p.price_yuan || 0),
     original_yuan: Number(p.original_yuan || 0),
     grant_balance: Number(p.grant_balance || 0),
+    grant_tokens: Number(p.grant_tokens || 0),
     duration_days: Number(p.duration_days || 0),
     seat_limit: Number(p.seat_limit || 1),
     daily_free_bonus: Number(p.daily_free_bonus || 0),
@@ -123,6 +164,7 @@ async function submitPlan() {
       price_yuan: planModal.price_yuan,
       original_yuan: planModal.original_yuan,
       grant_balance: planModal.grant_balance,
+      grant_tokens: planModal.grant_tokens,
       duration_days: planModal.duration_days,
       seat_limit: planModal.seat_limit,
       daily_free_bonus: planModal.daily_free_bonus,
@@ -181,6 +223,76 @@ async function savePricing(row: any) {
   }
 }
 
+function openCreateRatio() {
+  Object.assign(ratioModal, {
+    visible: true,
+    id: 0,
+    model_pattern: '',
+    display_name: '',
+    provider_hint: '',
+    input_ratio: 1.0,
+    output_ratio: 2.0,
+    min_charge_tokens: 100,
+    sort_order: 50,
+    is_enabled: true,
+    remark: '',
+  })
+}
+
+async function saveRatioRow(row: any) {
+  try {
+    await adminApi.saveModelTokenRatio({
+      id: row.id,
+      model_pattern: row.model_pattern,
+      display_name: row.display_name,
+      provider_hint: row.provider_hint,
+      input_ratio: Number(row.input_ratio),
+      output_ratio: Number(row.output_ratio),
+      min_charge_tokens: Number(row.min_charge_tokens),
+      sort_order: Number(row.sort_order || 50),
+      is_enabled: row.is_enabled,
+      remark: row.remark || '',
+    })
+    ElMessage.success(`模型倍率「${row.model_pattern}」已热更新生效`)
+    await loadAll()
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '保存倍率失败')
+  }
+}
+
+async function submitRatioModal() {
+  if (!ratioModal.model_pattern.trim()) {
+    ElMessage.warning('请填写模型名称或前缀通配符')
+    return
+  }
+  await saveRatioRow({ ...ratioModal })
+  ratioModal.visible = false
+}
+
+async function removeRatioRow(row: any) {
+  try {
+    await ElMessageBox.confirm(`确认删除模型倍率「${row.model_pattern}」吗？`, '删除模型倍率', { type: 'warning' })
+    await adminApi.deleteModelTokenRatio(row.id)
+    ElMessage.success('已删除模型倍率')
+    await loadAll()
+  } catch (e) {
+    if (e !== 'cancel') ElMessage.error(e instanceof Error ? e.message : '删除失败')
+  }
+}
+
+async function runRatioSimulate() {
+  try {
+    simResult.value = await adminApi.simulateModelTokenCharge({
+      model_name: simForm.model_name.trim(),
+      provider_code: simForm.provider_code.trim(),
+      raw_in_tokens: Number(simForm.raw_in_tokens || 0),
+      raw_out_tokens: Number(simForm.raw_out_tokens || 0),
+    })
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '试算失败')
+  }
+}
+
 async function confirmOrder(o: any) {
   try {
     await adminApi.confirmOrder(o.id)
@@ -229,9 +341,72 @@ defineExpose({ reload: loadAll })
         <strong class="kpi-val">{{ kpi.active_members }}</strong>
       </div>
       <div class="kpi-card">
-        <span class="kpi-label">按次计费总调用</span>
+        <span class="kpi-label">按次/Token 总调用</span>
         <strong class="kpi-val">{{ kpi.total_usage }}</strong>
       </div>
+      <div class="kpi-card">
+        <span class="kpi-label">累计扣除统一 Token</span>
+        <strong class="kpi-val" style="color: #4f46e5">{{ fmtTokens(kpi.total_charged_tokens) }}</strong>
+      </div>
+    </div>
+
+    <!-- 0. 多模型统一 Token 折算倍率映射表（核心） -->
+    <div class="panel-card">
+      <div class="panel-head">
+        <div>
+          <h3>⚖️ 多模型 → 统一平台 Token 折算倍率映射表</h3>
+          <p class="panel-sub">
+            用户充值统一平台 Token；调用不同大模型后按 <code>扣除统一 Token = ⌈原始输入 × 输入倍率 + 原始输出 × 输出倍率⌉</code> 实时结算，支持精确名或前缀通配符（如 <code>claude-sonnet*</code> / <code>ollama/*</code> / <code>*</code>）。
+          </p>
+        </div>
+        <div class="head-actions">
+          <el-button type="primary" @click="openCreateRatio">+ 新增模型倍率</el-button>
+        </div>
+      </div>
+
+      <!-- 实时扣费试算条 -->
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; background: #f8fafc; border-radius: 10px; border: 1px solid #e2e8f0; margin-bottom: 12px">
+        <span style="font-size: 12.5px; font-weight: 600; color: #312e81">🧮 倍率试算：</span>
+        <el-input v-model="simForm.model_name" size="small" placeholder="模型名 如 claude-sonnet-4" style="width: 175px" />
+        <el-input-number v-model="simForm.raw_in_tokens" size="small" :min="0" :step="500" controls-position="right" style="width: 115px" />
+        <span style="font-size: 12px; color: #64748b">输入 +</span>
+        <el-input-number v-model="simForm.raw_out_tokens" size="small" :min="0" :step="500" controls-position="right" style="width: 115px" />
+        <span style="font-size: 12px; color: #64748b">输出</span>
+        <el-button size="small" type="primary" plain @click="runRatioSimulate">立即试算</el-button>
+        <span v-if="simResult" style="font-size: 12.5px; color: #4338ca; font-weight: 600; margin-left: 4px">
+          命中 <code>{{ simResult.matched_pattern }}</code>（{{ simResult.input_ratio }}x / {{ simResult.output_ratio }}x）→ 实扣
+          <strong style="color: #dc2626">{{ Number(simResult.charged_tokens).toLocaleString() }}</strong> 统一 Token
+        </span>
+      </div>
+
+      <el-table :data="tokenRatios" stripe size="small">
+        <el-table-column prop="model_pattern" label="模型匹配规则" width="165" />
+        <el-table-column prop="display_name" label="展示名称" min-width="180" show-overflow-tooltip />
+        <el-table-column label="输入倍率 (x)" width="135">
+          <template #default="{ row }">
+            <el-input-number v-model="row.input_ratio" size="small" :min="0" :max="200" :step="0.5" :precision="2" controls-position="right" style="width: 105px" />
+          </template>
+        </el-table-column>
+        <el-table-column label="输出倍率 (x)" width="135">
+          <template #default="{ row }">
+            <el-input-number v-model="row.output_ratio" size="small" :min="0" :max="500" :step="0.5" :precision="2" controls-position="right" style="width: 105px" />
+          </template>
+        </el-table-column>
+        <el-table-column label="单次保底 Token" width="130">
+          <template #default="{ row }">
+            <el-input-number v-model="row.min_charge_tokens" size="small" :min="0" :max="10000" :step="50" controls-position="right" style="width: 100px" />
+          </template>
+        </el-table-column>
+        <el-table-column label="启用" width="68">
+          <template #default="{ row }"><el-switch v-model="row.is_enabled" size="small" /></template>
+        </el-table-column>
+        <el-table-column label="操作" width="118" fixed="right">
+          <template #default="{ row }">
+            <el-button size="small" type="primary" link @click="saveRatioRow(row)">保存</el-button>
+            <el-button v-if="row.model_pattern !== '*'" size="small" type="danger" link @click="removeRatioRow(row)">删除</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
     </div>
 
     <!-- 1. 套餐与算力包 -->
@@ -262,8 +437,11 @@ defineExpose({ reload: loadAll })
             <span style="font-size: 11px; color: #94a3b8; margin-left: 4px; text-decoration: line-through">¥{{ Number(row.original_yuan).toFixed(0) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="到账算力" width="100">
-          <template #default="{ row }">¥{{ Number(row.grant_balance).toFixed(2) }}</template>
+        <el-table-column label="到账算力 / Token" width="150">
+          <template #default="{ row }">
+            <div>¥{{ Number(row.grant_balance).toFixed(0) }}</div>
+            <div style="font-size: 11.5px; color: #4f46e5; font-weight: 600">+{{ fmtTokens(row.grant_tokens) }} Token</div>
+          </template>
         </el-table-column>
         <el-table-column label="有效期 / 席位" width="120">
           <template #default="{ row }">
@@ -391,15 +569,25 @@ defineExpose({ reload: loadAll })
           <h3>实时计费与配额消费流水（最近 50 笔）</h3>
         </div>
         <el-table :data="usage" stripe size="small" empty-text="暂无调用消费">
-          <el-table-column prop="user_id" label="用户ID" width="68" />
-          <el-table-column prop="action_name" label="功能" min-width="140" show-overflow-tooltip />
-          <el-table-column label="扣费" width="95">
+          <el-table-column prop="user_id" label="用户" width="58" />
+          <el-table-column label="功能 / 模型" min-width="155" show-overflow-tooltip>
             <template #default="{ row }">
-              <el-tag v-if="row.is_free_quota" size="small" type="success" effect="plain">免费配额</el-tag>
+              <div>{{ row.action_name }}</div>
+              <div v-if="row.model_name" style="font-size: 11px; color: #64748b">
+                {{ row.model_name }} · {{ row.raw_in_tokens }}/{{ row.raw_out_tokens }} ({{ Number(row.input_ratio).toFixed(1) }}x/{{ Number(row.output_ratio).toFixed(1) }}x)
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="扣减" width="115">
+            <template #default="{ row }">
+              <strong v-if="row.billing_type === 'token' || Number(row.charged_tokens) > 0" style="color: #4f46e5">
+                -{{ Number(row.charged_tokens || 0).toLocaleString() }} Tok
+              </strong>
+              <el-tag v-else-if="row.is_free_quota" size="small" type="success" effect="plain">免费配额</el-tag>
               <strong v-else style="color: #dc2626">-¥{{ Number(row.charged_yuan).toFixed(2) }}</strong>
             </template>
           </el-table-column>
-          <el-table-column label="时间" width="145">
+          <el-table-column label="时间" width="140">
             <template #default="{ row }">{{ fmtTime(row.created_at) }}</template>
           </el-table-column>
         </el-table>
@@ -447,6 +635,10 @@ defineExpose({ reload: loadAll })
             <el-input-number v-model="planModal.grant_balance" :min="0" :step="10" style="width: 100%" />
           </label>
         </div>
+        <label class="field-item">
+          <span>到账统一平台 Token 数（如 6000000 = 600万 Token）</span>
+          <el-input-number v-model="planModal.grant_tokens" :min="0" :step="500000" style="width: 100%" />
+        </label>
         <div class="field-row-3">
           <label class="field-item">
             <span>有效天数（0=仅充余额）</span>
@@ -473,6 +665,48 @@ defineExpose({ reload: loadAll })
       <template #footer>
         <el-button @click="planModal.visible = false">取消</el-button>
         <el-button type="primary" @click="submitPlan">保存套餐</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 弹窗：新增模型 Token 倍率映射 -->
+    <el-dialog v-model="ratioModal.visible" title="新增模型 → 统一平台 Token 折算倍率" width="520px">
+      <div class="modal-form">
+        <div class="field-row">
+          <label class="field-item">
+            <span>模型匹配规则（支持 * 前缀）</span>
+            <el-input v-model="ratioModal.model_pattern" placeholder="如 claude-sonnet* / deepseek-chat" />
+          </label>
+          <label class="field-item">
+            <span>厂商标识（可选）</span>
+            <el-input v-model="ratioModal.provider_hint" placeholder="deepseek / openai / anthropic" />
+          </label>
+        </div>
+        <label class="field-item">
+          <span>展示名称（对学生透明展示）</span>
+          <el-input v-model="ratioModal.display_name" placeholder="例如：Anthropic Claude Sonnet 4" />
+        </label>
+        <div class="field-row-3">
+          <label class="field-item">
+            <span>输入倍率 (x)</span>
+            <el-input-number v-model="ratioModal.input_ratio" :min="0" :max="200" :step="0.5" :precision="2" style="width: 100%" />
+          </label>
+          <label class="field-item">
+            <span>输出倍率 (x)</span>
+            <el-input-number v-model="ratioModal.output_ratio" :min="0" :max="500" :step="0.5" :precision="2" style="width: 100%" />
+          </label>
+          <label class="field-item">
+            <span>单次保底 Token</span>
+            <el-input-number v-model="ratioModal.min_charge_tokens" :min="0" :step="50" style="width: 100%" />
+          </label>
+        </div>
+        <label class="field-item">
+          <span>备注说明</span>
+          <el-input v-model="ratioModal.remark" placeholder="例如：长文英文润色推荐模型" />
+        </label>
+      </div>
+      <template #footer>
+        <el-button @click="ratioModal.visible = false">取消</el-button>
+        <el-button type="primary" @click="submitRatioModal">保存生效</el-button>
       </template>
     </el-dialog>
   </div>

@@ -29,7 +29,9 @@ type DocxDocument struct {
 	Subtitle   string
 	Sections   []DocxSection
 	References []string
-	Charts     map[uint64]DocxChartImage
+	// ReferencesUnnumbered=true 时（APA/MLA/Chicago 作者-年份制）参考文献条目不加 [n] 序号
+	ReferencesUnnumbered bool
+	Charts               map[uint64]DocxChartImage
 }
 
 type mediaTracker struct {
@@ -151,6 +153,9 @@ func BuildDocx(doc DocxDocument) ([]byte, error) {
 		body.WriteString(`<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>参考文献 (References)</w:t></w:r></w:p>`)
 		for i, ref := range doc.References {
 			line := fmt.Sprintf("[%d] %s", i+1, ref)
+			if doc.ReferencesUnnumbered {
+				line = ref
+			}
 			body.WriteString(fmt.Sprintf(`<w:p><w:pPr><w:ind w:left="420" w:hanging="420"/><w:spacing w:line="300" w:after="80"/></w:pPr><w:r><w:rPr><w:sz w:val="21"/></w:rPr><w:t>%s</w:t></w:r></w:p>`, xmlEsc(line)))
 		}
 	}

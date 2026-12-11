@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { rebuttalApi, type RebuttalItem } from '@/api/graduate'
+import { lifecycleApi, rebuttalApi, type RebuttalItem } from '@/api/graduate'
 
 const props = defineProps<{
   manuscriptId: string
@@ -138,6 +138,19 @@ async function onExport() {
   }
 }
 
+async function onExportBlindTable() {
+  if (!props.manuscriptId) {
+    ElMessage.warning('请先选择当前论文')
+    return
+  }
+  try {
+    await lifecycleApi.exportBlindTable(props.manuscriptId)
+    ElMessage.success('已导出《盲审意见逐条修改对照表》Word')
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '导出失败')
+  }
+}
+
 watch(() => props.manuscriptId, () => void loadList())
 onMounted(() => void loadList())
 </script>
@@ -154,6 +167,9 @@ onMounted(() => void loadList())
         </div>
         <div class="rb-ops">
           <button type="button" class="paper-btn-secondary" @click="onExport">导出回复信 (.md)</button>
+          <button type="button" class="paper-btn-secondary" title="中文硕博盲审：逐条意见 + 修改说明 + 正文定位，学位办/复审可直接用" @click="onExportBlindTable">
+            导出盲审修改对照表 (.docx)
+          </button>
           <button type="button" class="paper-btn-primary" @click="openCreate">+ 添加审稿意见</button>
         </div>
       </div>
@@ -251,7 +267,7 @@ onMounted(() => void loadList())
 .rb-head { display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; align-items: flex-start; margin-bottom: 18px; }
 .rb-title { margin: 0 0 6px; font-size: 18px; font-weight: 700; color: #1e1b4b; }
 .rb-sub { margin: 0; font-size: 13px; color: #64748b; max-width: 640px; line-height: 1.5; }
-.rb-ops { display: flex; gap: 10px; }
+.rb-ops { display: flex; flex-wrap: wrap; gap: 10px; }
 .rb-empty { padding: 36px 20px; text-align: center; color: #64748b; background: #fafafa; border: 1px dashed #e2e8f0; border-radius: 12px; }
 .rb-list { display: flex; flex-direction: column; gap: 14px; }
 .rb-item { padding: 18px 20px; border: 1px solid #e8eaf0; border-radius: 14px; background: #fcfcff; }

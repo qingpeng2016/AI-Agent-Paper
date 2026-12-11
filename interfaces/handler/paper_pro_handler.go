@@ -171,6 +171,7 @@ func (h *PaperProHandler) ImportPDF(c *gin.Context) {
 	modelName := ""
 	if len(extractedText) > 40 {
 		llmRes := llmrouter.Complete(c.Request.Context(), h.db, llmrouter.CompleteRequest{
+			UserID:       uint64(uid),
 			SceneCode:    "pdf_extract",
 			ManuscriptID: msID,
 			UserPrompt:   "请从以下 PDF 论文文本中提取严格 JSON（不要 markdown 代码块），包含字段：paper_title, authors_year, bibtex_key, research_question, method_summary, dataset_metrics, key_findings, limitations, excerpt, tags。\n\n文本：\n" + truncateRune(extractedText, 6000),

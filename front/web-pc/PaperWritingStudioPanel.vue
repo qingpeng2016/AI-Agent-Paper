@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   advisorReviewApi,
   asyncJobApi,
   dataChartApi,
+  lifecycleApi,
   readingMatrixApi,
   writingStudioApi,
   type AdvisorCommentItem,
@@ -12,7 +13,11 @@ import {
   type AuditIssueItem,
   type AuditReportItem,
   type DataChartItem,
+  type CitationPreview,
+  type CitationStyleInfo,
   type FormatTemplateItem,
+  type ManuscriptModeInfo,
+  type ManuscriptParadigmInfo,
   type ReadingMatrixItem,
   type WritingSectionItem,
 } from '@/api/graduate'
@@ -433,8 +438,176 @@ async function onResolveComment(c: AdvisorCommentItem) {
   }
 }
 
-watch(() => props.manuscriptId, () => void loadAll())
-onMounted(() => void loadAll())
+// ---------- 论文模式（开题/大论文/英文SCI/中文核心）----------
+const modeInfo = ref<ManuscriptModeInfo | null>(null)
+const modeSelected = ref('')
+const modeApplying = ref(false)
+
+const selectedModeSpec = computed(() => modeInfo.value?.modes.find((m) => m.code === modeSelected.value))
+const CITATION_LABEL: Record<string, string> = {
+  gbt7714: 'GB/T 7714', ieee: 'IEEE', apa: 'APA', vancouver: 'Vancouver', mla: 'MLA', chicago: 'Chicago',
+}
+const MATURITY_LABEL: Record<string, string> = { mature: '成熟', beta: '可用（Beta）', experimental: '实验性' }
+const MATURITY_TYPE: Record<string, 'success' | 'warning' | 'info'> = { mature: 'success', beta: 'warning', experimental: 'info' }
+
+const emit = defineEmits<{ (e: 'paradigm-changed', hiddenModules: string[]): void }>()
+
+// ---------- 研究范式 + 引用格式 ----------
+const paradigmInfo = ref<ManuscriptParadigmInfo | null>(null)
+const paradigmSelected = ref('')
+const paradigmApplying = ref(false)
+const citationStyles = ref<CitationStyleInfo[]>([])
+const citationSelected = ref('')
+const citationSaving = ref(false)
+const previewOpen = ref(false)
+const previewLoading = ref(false)
+const preview = ref<CitationPreview | null>(null)
+const previewStyle = ref('')
+
+const selectedParadigmCard = computed(() => {
+  const list = paradigmInfo.value?.paradigms ?? []
+  return list.find((p) => p.code === paradigmSelected.value) ?? null
+})
+
+async function loadParadigm() {
+  if (!props.manuscriptId) {
+    paradigmInfo.value = null
+    emit('paradigm-changed', [])
+    return
+  }
+  try {
+    paradigmInfo.value = await lifecycleApi.getParadigm(props.manuscriptId)
+    paradigmSelected.value = paradigmInfo.value.paradigm || ''
+    emit('paradigm-changed', paradigmInfo.value.card?.hidden_modules ?? [])
+  } catch {
+    paradigmInfo.value = null
+  }
+}
+
+async function loadCitationStyles() {
+  try {
+    citationStyles.value = (await lifecycleApi.citationStyles()).items ?? []
+  } catch {
+    citationStyles.value = []
+  }
+}
+
+async function onApplyParadigm() {
+  if (!props.manuscriptId) return
+  const card = selectedParadigmCard.value
+  const label = card ? `「${card.name}」` : '「通用（不套用范式）」'
+  const maturityNote = card && card.maturity !== 'mature'
+    ? `该范式成熟度为「${MATURITY_LABEL[card.maturity] ?? card.maturity}」，尚未用真实模型与样稿充分验证，建议作为起点而非最终依据。`
+    : ''
+  try {
+    await ElMessageBox.confirm(
+      `将套用${label}：调整章节骨架、默认引用格式与审计规则；已有正文的章节会保留，仅移除空白的多余章节。${maturityNote}`,
+      '切换研究范式',
+      { type: 'info', confirmButtonText: '确认套用', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  paradigmApplying.value = true
+  try {
+    await lifecycleApi.setParadigm(props.manuscriptId, paradigmSelected.value, true)
+    ElMessage.success('已套用研究范式')
+    await Promise.all([loadParadigm(), loadMode(), loadAll()])
+    citationSelected.value = modeInfo.value?.citation_style ?? citationSelected.value
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '套用失败')
+  } finally {
+    paradigmApplying.value = false
+  }
+}
+
+async function onChangeCitation(style: string) {
+  if (!props.manuscriptId) return
+  citationSaving.value = true
+  try {
+    await lifecycleApi.setCitationStyle(props.manuscriptId, style)
+    ElMessage.success(`引用格式已切换为 ${CITATION_LABEL[style] ?? style}，导出时生效`)
+    await loadMode()
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '切换失败')
+    citationSelected.value = modeInfo.value?.citation_style ?? ''
+  } finally {
+    citationSaving.value = false
+  }
+}
+
+async function openCitationPreview(style?: string) {
+  if (!props.manuscriptId) return
+  previewOpen.value = true
+  previewLoading.value = true
+  try {
+    const data = await lifecycleApi.previewCitations(props.manuscriptId, style || undefined)
+    // Go 的空切片会序列化为 null，这里统一兜底成数组
+    preview.value = {
+      ...data,
+      references: data.references ?? [],
+      cited_keys: data.cited_keys ?? [],
+      unresolved_keys: data.unresolved_keys ?? [],
+    }
+    previewStyle.value = data.style
+  } catch (e) {
+    preview.value = null
+    ElMessage.error(e instanceof Error ? e.message : '预览失败')
+  } finally {
+    previewLoading.value = false
+  }
+}
+
+async function loadMode() {
+  if (!props.manuscriptId) {
+    modeInfo.value = null
+    return
+  }
+  try {
+    modeInfo.value = await lifecycleApi.getMode(props.manuscriptId)
+    modeSelected.value = modeInfo.value.mode
+    citationSelected.value = modeInfo.value.citation_style
+  } catch {
+    modeInfo.value = null
+  }
+}
+
+async function onApplyMode() {
+  const spec = selectedModeSpec.value
+  if (!spec || !props.manuscriptId) return
+  try {
+    await ElMessageBox.confirm(
+      `将切换为「${spec.name}」：套用章节骨架（${spec.chapters.length} 章）、引用格式 ${CITATION_LABEL[spec.citation_style] ?? spec.citation_style}、目标篇幅约 ${spec.target_words} 字、论文语言 ${spec.language === 'zh' ? '中文' : '英文'}。已有正文的章节会保留，仅移除空白的多余章节。`,
+      '切换论文模式',
+      { type: 'info', confirmButtonText: '切换并套用', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  modeApplying.value = true
+  try {
+    await lifecycleApi.setMode(props.manuscriptId, spec.code, true)
+    ElMessage.success(`已切换为「${spec.name}」并套用章节骨架`)
+    await loadMode()
+    await loadAll()
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '切换失败')
+  } finally {
+    modeApplying.value = false
+  }
+}
+
+watch(() => props.manuscriptId, () => {
+  void loadAll()
+  void loadMode()
+  void loadParadigm()
+})
+onMounted(() => {
+  void loadAll()
+  void loadMode()
+  void loadParadigm()
+  void loadCitationStyles()
+})
 </script>
 
 <template>
@@ -465,6 +638,73 @@ onMounted(() => void loadAll())
           <button type="button" class="paper-btn-secondary" :disabled="!manuscriptId" @click="onExport('bibtex')">导出 BibTeX</button>
           <button type="button" class="paper-btn-secondary" :disabled="!manuscriptId" @click="openDisclosureDialog">📜 AI 合规披露</button>
           <button type="button" class="paper-btn-secondary" :disabled="!manuscriptId" @click="openAdvisorDrawer">导师批注分享</button>
+        </div>
+      </div>
+
+      <!-- 论文模式：决定章节骨架 / 引用格式 / 审计篇幅标准 -->
+      <div v-if="modeInfo" class="ws-mode-row">
+        <span class="ws-mode-label">论文模式</span>
+        <el-select v-model="modeSelected" style="width: 240px">
+          <el-option v-for="m in modeInfo.modes" :key="m.code" :label="m.name" :value="m.code" />
+        </el-select>
+        <button
+          type="button"
+          class="paper-btn-secondary"
+          :disabled="modeApplying || modeSelected === modeInfo.mode"
+          @click="onApplyMode"
+        >
+          {{ modeApplying ? '套用中…' : '切换并套用骨架' }}
+        </button>
+        <span v-if="selectedModeSpec" class="ws-mode-hint">
+          {{ selectedModeSpec.description }} ｜ 引用 {{ CITATION_LABEL[selectedModeSpec.citation_style] ?? selectedModeSpec.citation_style }}
+          ｜ 目标约 {{ selectedModeSpec.target_words }} 字
+        </span>
+      </div>
+
+      <!-- 研究范式 + 引用格式：学科写作习惯与参考文献样式 -->
+      <div v-if="paradigmInfo" class="ws-mode-row ws-paradigm-row">
+        <span class="ws-mode-label">研究范式</span>
+        <el-select v-model="paradigmSelected" style="width: 240px" placeholder="通用（不套用范式）" clearable>
+          <el-option v-for="p in paradigmInfo.paradigms" :key="p.code" :label="p.name" :value="p.code">
+            <span>{{ p.name }}</span>
+            <el-tag size="small" :type="MATURITY_TYPE[p.maturity] ?? 'info'" style="margin-left: 8px">{{ MATURITY_LABEL[p.maturity] ?? p.maturity }}</el-tag>
+          </el-option>
+        </el-select>
+        <button
+          type="button"
+          class="paper-btn-secondary"
+          :disabled="paradigmApplying || paradigmSelected === (paradigmInfo.paradigm || '')"
+          @click="onApplyParadigm"
+        >
+          {{ paradigmApplying ? '套用中…' : '套用范式' }}
+        </button>
+        <span class="ws-mode-label" style="margin-left: 12px">引用格式</span>
+        <el-select
+          v-model="citationSelected"
+          style="width: 190px"
+          :loading="citationSaving"
+          @change="onChangeCitation"
+        >
+          <el-option v-for="c in citationStyles" :key="c.code" :label="c.name" :value="c.code">
+            <span>{{ c.name }}</span>
+            <span class="ws-cite-opt-hint">{{ c.example }} · {{ c.suitable }}</span>
+          </el-option>
+        </el-select>
+        <button type="button" class="paper-btn-secondary" :disabled="!manuscriptId" @click="openCitationPreview()">参考文献预览</button>
+        <div v-if="selectedParadigmCard" class="ws-paradigm-detail">
+          <el-tag size="small" :type="MATURITY_TYPE[selectedParadigmCard.maturity] ?? 'info'">
+            {{ MATURITY_LABEL[selectedParadigmCard.maturity] ?? selectedParadigmCard.maturity }}
+          </el-tag>
+          <span>{{ selectedParadigmCard.description }}</span>
+          <span class="ws-paradigm-sub">适用：{{ selectedParadigmCard.disciplines_hint }} ｜ 审计规则 {{ selectedParadigmCard.audit_rule_count }} 条</span>
+          <span class="ws-paradigm-sub">
+            统计工具：
+            <template v-for="t in selectedParadigmCard.stat_tools ?? []" :key="t.name">
+              <el-tag size="small" :type="t.built_in ? 'success' : 'info'" effect="plain" style="margin-right: 4px">
+                {{ t.name }}{{ t.built_in ? '' : '（待支持）' }}
+              </el-tag>
+            </template>
+          </span>
         </div>
       </div>
 
@@ -793,7 +1033,39 @@ onMounted(() => void loadAll())
         </div>
       </div>
     </el-drawer>
-  </section>
+  
+    <el-dialog v-model="previewOpen" title="参考文献与文内引用预览" width="760px" append-to-body>
+      <div v-loading="previewLoading">
+        <div class="ws-preview-bar">
+          <span>预览格式</span>
+          <el-select v-model="previewStyle" style="width: 220px" @change="openCitationPreview">
+            <el-option v-for="c in citationStyles" :key="c.code" :label="c.name" :value="c.code" />
+          </el-select>
+          <span v-if="preview" class="ws-mode-hint">
+            {{ preview.author_year ? '作者-年份制：文内为括号内「作者 年份」，参考文献按字母序、无序号' : '顺序编码制：文内「[n]」，按首次出现顺序编号' }}
+          </span>
+        </div>
+        <template v-if="preview">
+          <p v-if="preview.in_text_sample" class="ws-preview-sample">文内示例：{{ preview.in_text_sample }}</p>
+          <el-alert
+            v-if="preview.unresolved_keys.length"
+            type="warning"
+            show-icon
+            :closable="false"
+            :title="`有 ${preview.unresolved_keys.length} 个引用 key 未在精读矩阵中找到：${preview.unresolved_keys.join('、')}（导出时原样保留，请先补充文献）`"
+            style="margin-bottom: 10px"
+          />
+          <ol v-if="!preview.author_year && preview.references.length" class="ws-preview-refs">
+            <li v-for="(r, i) in preview.references" :key="i">{{ r }}</li>
+          </ol>
+          <ul v-else-if="preview.references.length" class="ws-preview-refs ws-preview-refs--plain">
+            <li v-for="(r, i) in preview.references" :key="i">{{ r }}</li>
+          </ul>
+          <el-empty v-else description="暂无参考文献：请先在精读矩阵中入库文献，并在正文用 [@key] 引用" :image-size="60" />
+        </template>
+      </div>
+    </el-dialog>
+</section>
 </template>
 
 <style scoped>
@@ -808,6 +1080,17 @@ onMounted(() => void loadAll())
 .ws-head-row { display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; align-items: center; }
 .ws-title { margin: 0 0 4px; font-size: 18px; font-weight: 700; color: #1e1b4b; }
 .ws-meta { margin: 0; font-size: 13px; color: #64748b; }
+.ws-mode-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: 14px; padding: 10px 14px; background: #f5f3ff; border: 1px solid #e0e7ff; border-radius: 10px; }
+.ws-mode-label { font-size: 13px; font-weight: 700; color: #4338ca; }
+.ws-mode-hint { font-size: 12px; color: #64748b; line-height: 1.5; flex: 1; min-width: 260px; }
+.ws-paradigm-row { background: #f0fdf4; border-color: #bbf7d0; }
+.ws-paradigm-detail { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 12px; color: #475569; line-height: 1.5; }
+.ws-paradigm-sub { color: #64748b; }
+.ws-cite-opt-hint { margin-left: 10px; font-size: 11px; color: #94a3b8; }
+.ws-preview-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 13px; }
+.ws-preview-sample { margin: 0 0 10px; padding: 8px 12px; background: #f8fafc; border-radius: 8px; font-size: 13px; color: #334155; }
+.ws-preview-refs { margin: 0; padding-left: 22px; font-size: 13px; line-height: 1.7; color: #1e293b; max-height: 340px; overflow: auto; }
+.ws-preview-refs--plain { list-style: none; padding-left: 0; }
 .ws-head-ops { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .ws-gates { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
 @media (max-width: 960px) { .ws-gates { grid-template-columns: 1fr; } }

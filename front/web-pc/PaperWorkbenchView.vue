@@ -28,6 +28,7 @@ import {
   type PaperManuscriptListResponse,
 } from '@/api/manuscripts'
 import { ElMessage, ElTooltip } from 'element-plus'
+import { lifecycleApi } from '@/api/graduate'
 import CommercialBillingModal from '@/components/paper/CommercialBillingModal.vue'
 import { paperConfirm } from '@/utils/paperDialog'
 
@@ -75,6 +76,9 @@ import PaperCourseReportPanel from './PaperCourseReportPanel.vue'
 import PaperReadingMatrixPanel from './PaperReadingMatrixPanel.vue'
 import PaperWritingStudioPanel from './PaperWritingStudioPanel.vue'
 import PaperRebuttalPanel from './PaperRebuttalPanel.vue'
+import PaperPreSubmitPanel from './PaperPreSubmitPanel.vue'
+import PaperQuickToolsPanel from './PaperQuickToolsPanel.vue'
+import PaperOneClickPanel from './PaperOneClickPanel.vue'
 import PaperDataChartLabPanel from './PaperDataChartLabPanel.vue'
 import PaperSubmissionHubPanel from './PaperSubmissionHubPanel.vue'
 import PaperSelect from './PaperSelect.vue'
@@ -148,6 +152,9 @@ const ACTIVE_MODULE_STORAGE_KEY = 'atm:paper:active-module:v1'
 function loadStoredActiveModule(): PaperModuleId {
   try {
     const raw = localStorage.getItem(ACTIVE_MODULE_STORAGE_KEY)?.trim()
+    if (raw === 'oneclick-data' || raw === 'oneclick-experiment' || raw === 'oneclick-draft') {
+      return 'oneclick'
+    }
     if (raw && PAPER_MODULES.some((m) => m.id === raw)) {
       return raw as PaperModuleId
     }
@@ -188,6 +195,9 @@ const showGenericModuleLoading = computed(
     activeModule.value !== 'reading-matrix' &&
     activeModule.value !== 'data-chart-lab' &&
     activeModule.value !== 'rebuttal' &&
+    activeModule.value !== 'presubmit-pack' &&
+    activeModule.value !== 'quick-tools' &&
+    activeModule.value !== 'oneclick' &&
     activeModule.value !== 'figure-generation' &&
     activeModule.value !== 'course-report',
 )
@@ -216,6 +226,12 @@ async function prepareModuleContent(moduleId: PaperModuleId) {
     await loadWorkbenchModuleContent(moduleId, {
       reloadManuscriptsFromStorage: loadManuscriptsFromStorage,
     })
+    if (
+      moduleId === 'topic-discovery' ||
+      moduleId === 'oneclick'
+    ) {
+      await reloadTopicDiscoveryFormOptions()
+    }
     if (moduleId === 'topic-discovery') {
       const msId =
         (await ensureManuscriptWhenEmpty()) ?? activeManuscriptId.value
@@ -300,6 +316,8 @@ const {
   disciplineSelectOptions,
   intensityOptions,
   auditOptions,
+  defaultIntensityCode,
+  defaultAuditLevelCode,
   venueOptions,
   venueSelectOptions,
   ready: topicFormOptionsReady,
@@ -314,6 +332,35 @@ const envPreferenceFromStorage = ref(false)
 
 const manuscripts = ref<PaperManuscriptItem[]>([])
 const activeManuscriptId = ref<string>('')
+
+// 研究范式可隐藏不适用的功能模块（例如文科论辩型不需要实验设计）；当前打开的模块始终保留
+const paradigmHiddenModules = ref<string[]>([])
+const visibleModuleGroups = computed(() => {
+  const hidden = new Set(paradigmHiddenModules.value)
+  if (hidden.size === 0) return PAPER_MODULE_GROUPS
+  return PAPER_MODULE_GROUPS.map((g) => ({
+    ...g,
+    moduleIds: g.moduleIds.filter((id) => !hidden.has(id) || id === activeModule.value),
+  })).filter((g) => g.moduleIds.length > 0)
+})
+function onParadigmChanged(hidden: string[]) {
+  paradigmHiddenModules.value = hidden
+}
+async function refreshParadigmHidden() {
+  if (!activeManuscriptId.value) {
+    paradigmHiddenModules.value = []
+    return
+  }
+  try {
+    const info = await lifecycleApi.getParadigm(activeManuscriptId.value)
+    paradigmHiddenModules.value = info.card?.hidden_modules ?? []
+  } catch {
+    paradigmHiddenModules.value = []
+  }
+}
+watch(activeManuscriptId, () => {
+  void refreshParadigmHidden()
+}, { immediate: true })
 const manuscriptsLoading = ref(false)
 /** 切换当前论文请求进行中；阻止列表刷新把选中项打回服务端旧 is_current */
 const manuscriptSwitching = ref(false)
@@ -321,11 +368,29 @@ const manuscriptSwitchPendingId = ref<string | null>(null)
 
 const createManuscriptDialogVisible = ref(false)
 const createManuscriptSubmitting = ref(false)
-const createManuscriptForm = reactive<{ disciplineCode: string; title: string; language: 'zh' | 'en' }>({
+const CREATE_MS_KINDS = [
+  { code: '', label: '通用（自定义）', lang: '' },
+  { code: 'thesis_proposal', label: '开题 / 中期报告', lang: 'zh' },
+  { code: 'zh_thesis', label: '中文硕博毕业大论文', lang: 'zh' },
+  { code: 'en_journal', label: '英文 SCI / 顶会小论文', lang: 'en' },
+  { code: 'zh_journal', label: '中文核心期刊小论文', lang: 'zh' },
+] as const
+const createManuscriptForm = reactive<{
+  disciplineCode: string
+  title: string
+  language: 'zh' | 'en'
+  kind: string
+}>({
   disciplineCode: '',
   title: '',
   language: 'en',
+  kind: '',
 })
+
+function onPickCreateKind(code: string, lang: string) {
+  createManuscriptForm.kind = code
+  if (lang === 'zh' || lang === 'en') createManuscriptForm.language = lang
+}
 let createManuscriptDialogResolve: ((ok: boolean) => void) | null = null
 
 const createManuscriptUploadFile = ref<File | null>(null)
@@ -366,6 +431,7 @@ async function openCreateManuscriptDialog(): Promise<boolean> {
   createManuscriptForm.disciplineCode = ''
   createManuscriptForm.title = ''
   createManuscriptForm.language = 'en'
+  createManuscriptForm.kind = ''
   resetCreateManuscriptUpload()
   createManuscriptDialogVisible.value = true
   return new Promise((resolve) => {
@@ -400,6 +466,13 @@ async function submitCreateManuscriptDialog() {
       createManuscriptForm.disciplineCode,
       createManuscriptForm.language,
     )
+    if (createManuscriptForm.kind && data.current_manuscript_id) {
+      try {
+        await lifecycleApi.setMode(data.current_manuscript_id, createManuscriptForm.kind, true)
+      } catch {
+        ElMessage.warning('论文已创建，但论文类型骨架套用失败，可在「论文写作」中重新选择')
+      }
+    }
     applyManuscriptListFromApi(data)
     topicForm.disciplineCode = createManuscriptForm.disciplineCode
     const pendingUpload = createManuscriptUploadFile.value
@@ -755,6 +828,8 @@ const isUserLiteratureModule = computed(() => activeModule.value === 'user-liter
 const isFigureGenerationModule = computed(() => activeModule.value === 'figure-generation')
 const isInviteRebateModule = computed(() => activeModule.value === 'invite-rebate')
 const isCourseReportModule = computed(() => activeModule.value === 'course-report')
+const isPresubmitModule = computed(() => activeModule.value === 'presubmit-pack')
+const isQuickToolsModule = computed(() => activeModule.value === 'quick-tools')
 const isPersonalCenterModule = computed(() => activeModule.value === 'personal-center')
 const isEnvironmentModule = computed(() => activeModule.value === 'environment')
 const isUtilityModule = computed(
@@ -765,6 +840,8 @@ const isUtilityModule = computed(
     isEnvironmentModule.value ||
     isInviteRebateModule.value ||
     isCourseReportModule.value ||
+    isPresubmitModule.value ||
+    isQuickToolsModule.value ||
     isPaperSubmissionModule.value ||
     isPersonalCenterModule.value,
 )
@@ -774,6 +851,7 @@ const isLiteratureReviewModule = computed(() => activeModule.value === 'literatu
 const isExperimentPlanningModule = computed(() => activeModule.value === 'experiment-planning')
 const isPaperWritingModule = computed(() => activeModule.value === 'paper-writing')
 const isPaperSubmissionModule = computed(() => activeModule.value === 'paper-submission')
+const isOneClickModule = computed(() => activeModule.value === 'oneclick')
 
 /** 仅本篇工作流模块展示顶栏「当前论文」切换（全局模块如我的论文/文献管理不展示） */
 const MANUSCRIPT_CONTEXT_MODULE_IDS = [
@@ -783,6 +861,7 @@ const MANUSCRIPT_CONTEXT_MODULE_IDS = [
   'paper-writing',
   'paper-submission',
   'rebuttal',
+  'presubmit-pack',
   'reading-matrix',
   'data-chart-lab',
 ] as const satisfies readonly PaperModuleId[]
@@ -1234,6 +1313,7 @@ const litReviewReadyForExperimentPlan = computed(
 
 const showPrimaryAction = computed(() => {
   if (isUtilityModule.value) return false
+  if (isOneClickModule.value) return false
   if (isLiteratureReviewModule.value) return false
   if (isExperimentPlanningModule.value) return false
   if (isPaperSubmissionModule.value) return false
@@ -2291,6 +2371,8 @@ async function onPrimaryAction() {
           mod !== 'user-literature' &&
           mod !== 'figure-generation' &&
           mod !== 'course-report' &&
+          mod !== 'presubmit-pack' &&
+          mod !== 'quick-tools' &&
           mod !== 'paper-submission'
         ) {
           recordModuleOperationLog(mod, `运行「${currentMeta.value.label}」`)
@@ -2374,6 +2456,20 @@ watch(
                 placeholder="请输入论文名称"
                 @keyup.enter="submitCreateManuscriptDialog"
               />
+            </div>
+            <div>
+              <span class="paper-label">论文类型（自动匹配章节骨架 / 引用格式 / 审计篇幅）</span>
+              <div class="paper-create-ms-lang paper-create-ms-kind" role="radiogroup" aria-label="论文类型">
+                <label v-for="k in CREATE_MS_KINDS" :key="k.code || 'general'" class="paper-create-ms-lang__option">
+                  <input
+                    type="radio"
+                    name="paper-create-ms-kind"
+                    :checked="createManuscriptForm.kind === k.code"
+                    @change="onPickCreateKind(k.code, k.lang)"
+                  />
+                  {{ k.label }}
+                </label>
+              </div>
             </div>
             <div>
               <span class="paper-label">论文语言</span>
@@ -2493,7 +2589,7 @@ watch(
       </div>
 
       <nav class="paper-nav" aria-label="科研工作流">
-        <div v-for="group in PAPER_MODULE_GROUPS" :key="group.id" class="paper-nav-group">
+        <div v-for="group in visibleModuleGroups" :key="group.id" class="paper-nav-group">
           <div class="paper-nav-group-head">
             <span class="paper-nav-group-chevron" aria-hidden="true">▾</span>
             <span class="paper-nav-group-label">{{ group.label }}</span>
@@ -3192,6 +3288,7 @@ watch(
       <PaperWritingStudioPanel
         v-else-if="activeModule === 'paper-writing'"
         :key="`paper-writing-${moduleContentKey}`"
+        @paradigm-changed="onParadigmChanged"
         :manuscript-id="activeManuscriptId"
         :manuscript-title="currentManuscript?.title ?? '未命名'"
       />
@@ -3201,6 +3298,31 @@ watch(
         :key="`rebuttal-${moduleContentKey}`"
         :manuscript-id="activeManuscriptId"
         :manuscript-title="currentManuscript?.title ?? '未命名'"
+      />
+
+      <PaperPreSubmitPanel
+        v-else-if="activeModule === 'presubmit-pack'"
+        :key="`presubmit-pack-${moduleContentKey}`"
+        :manuscript-id="activeManuscriptId"
+        :manuscript-title="currentManuscript?.title ?? '未命名'"
+      />
+
+      <PaperQuickToolsPanel
+        v-else-if="activeModule === 'quick-tools'"
+        :key="`quick-tools-${moduleContentKey}`"
+      />
+
+      <PaperOneClickPanel
+        v-else-if="isOneClickModule"
+        key="oneclick"
+        :restore-manuscript-id="activeManuscriptId"
+        :discipline-options="disciplineSelectOptions"
+        @saved="void loadManuscriptsFromServer()"
+        :venue-options="venueSelectOptions"
+        :intensity-options="intensityOptions"
+        :audit-options="auditOptions"
+        :default-intensity="defaultIntensityCode"
+        :default-audit="defaultAuditLevelCode"
       />
 
       <PaperReadingMatrixPanel

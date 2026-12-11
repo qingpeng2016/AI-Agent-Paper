@@ -167,6 +167,7 @@ func (h *PaperGraduateHandler) PolishWritingSectionStream(c *gin.Context) {
 	}
 
 	start := time.Now()
+	userPrompt = h.writingContextHint(uid, sec.ManuscriptID) + userPrompt
 	resolved := agentruntime.ResolveSceneSkill(h.db, sceneCode)
 	agentCode := "default_router"
 	skillCode := sceneCode
@@ -194,6 +195,7 @@ func (h *PaperGraduateHandler) PolishWritingSectionStream(c *gin.Context) {
 	})
 
 	llmRes := llmrouter.StreamWithModelID(c.Request.Context(), h.db, modelConfigID, llmrouter.CompleteRequest{
+		UserID:       uint64(uid),
 		SceneCode:    sceneCode,
 		ManuscriptID: sec.ManuscriptID,
 		SystemPrompt: sysPrompt,

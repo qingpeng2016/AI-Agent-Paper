@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qingpeng2016/ai-agent-paper/common/billing"
 	"gorm.io/gorm"
 )
 
@@ -51,7 +52,16 @@ func StreamWithModelID(ctx context.Context, db *gorm.DB, modelConfigID uint64, r
 		maxTok = 2400
 	}
 
+	if req.UserID > 0 {
+		if err := billing.CheckTokenPrecondition(db, req.UserID, 100); err != nil {
+			return CompleteResult{UsedLiveLLM: false, InsufficientTokens: true, FallbackNote: err.Error()}
+		}
+	}
+
 	res, err := invokeModelStream(ctx, cfg, strings.TrimSpace(req.SystemPrompt), req.UserPrompt, temp, maxTok, onChunk)
+	if err == nil {
+		ensureUsageTokens(strings.TrimSpace(req.SystemPrompt), req.UserPrompt, &res)
+	}
 	recordCallLog(db, req.ManuscriptID, req.SceneCode, cfg, req.SystemPrompt, req.UserPrompt, res, err)
 	if err != nil {
 		return CompleteResult{
@@ -65,6 +75,7 @@ func StreamWithModelID(ctx context.Context, db *gorm.DB, modelConfigID uint64, r
 		}
 	}
 	res.UsedLiveLLM = true
+	settleUnifiedTokens(db, cfg, req, &res)
 	return res
 }
 
@@ -120,11 +131,12 @@ func invokeModelStream(ctx context.Context, cfg *ModelConfig, systemPrompt, user
 		}
 		msgs = append(msgs, map[string]string{"role": "user", "content": userPrompt})
 		bodyObj = map[string]any{
-			"model":       cfg.ModelName,
-			"temperature": temp,
-			"max_tokens":  maxTokens,
-			"stream":      true,
-			"messages":    msgs,
+			"model":          cfg.ModelName,
+			"temperature":    temp,
+			"max_tokens":     maxTokens,
+			"stream":         true,
+			"stream_options": map[string]any{"include_usage": true},
+			"messages":       msgs,
 		}
 	}
 
@@ -170,15 +182,31 @@ func invokeModelStream(ctx context.Context, cfg *ModelConfig, systemPrompt, user
 		}
 		if prov == "anthropic" {
 			var ev struct {
-				Type  string `json:"type"`
+				Type    string `json:"type"`
+				Message struct {
+					Usage struct {
+						InputTokens int `json:"input_tokens"`
+					} `json:"usage"`
+				} `json:"message"`
+				Usage struct {
+					OutputTokens int `json:"output_tokens"`
+				} `json:"usage"`
 				Delta struct {
 					Text string `json:"text"`
 				} `json:"delta"`
 			}
-			if json.Unmarshal([]byte(payload), &ev) == nil && ev.Delta.Text != "" {
-				full.WriteString(ev.Delta.Text)
-				if onChunk != nil {
-					onChunk(ev.Delta.Text)
+			if json.Unmarshal([]byte(payload), &ev) == nil {
+				if ev.Message.Usage.InputTokens > 0 {
+					res.InTokens = ev.Message.Usage.InputTokens
+				}
+				if ev.Usage.OutputTokens > 0 {
+					res.OutTokens = ev.Usage.OutputTokens
+				}
+				if ev.Delta.Text != "" {
+					full.WriteString(ev.Delta.Text)
+					if onChunk != nil {
+						onChunk(ev.Delta.Text)
+					}
 				}
 			}
 		} else {
@@ -188,12 +216,26 @@ func invokeModelStream(ctx context.Context, cfg *ModelConfig, systemPrompt, user
 						Content string `json:"content"`
 					} `json:"delta"`
 				} `json:"choices"`
+				Usage *struct {
+					PromptTokens     int `json:"prompt_tokens"`
+					CompletionTokens int `json:"completion_tokens"`
+				} `json:"usage"`
 			}
-			if json.Unmarshal([]byte(payload), &ev) == nil && len(ev.Choices) > 0 && ev.Choices[0].Delta.Content != "" {
-				delta := ev.Choices[0].Delta.Content
-				full.WriteString(delta)
-				if onChunk != nil {
-					onChunk(delta)
+			if json.Unmarshal([]byte(payload), &ev) == nil {
+				if ev.Usage != nil {
+					if ev.Usage.PromptTokens > 0 {
+						res.InTokens = ev.Usage.PromptTokens
+					}
+					if ev.Usage.CompletionTokens > 0 {
+						res.OutTokens = ev.Usage.CompletionTokens
+					}
+				}
+				if len(ev.Choices) > 0 && ev.Choices[0].Delta.Content != "" {
+					delta := ev.Choices[0].Delta.Content
+					full.WriteString(delta)
+					if onChunk != nil {
+						onChunk(delta)
+					}
 				}
 			}
 		}

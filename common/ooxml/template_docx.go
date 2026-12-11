@@ -140,7 +140,11 @@ func replaceDocumentBodyWithMedia(origXML []byte, doc DocxDocument, tracker *med
 		body.WriteString(`<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:spacing w:before="260" w:after="120"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="28"/></w:rPr><w:t xml:space="preserve">参考文献 / References</w:t></w:r></w:p>`)
 		for i, ref := range doc.References {
 			body.WriteString(`<w:p><w:pPr><w:pStyle w:val="Normal"/><w:ind w:left="420" w:hanging="420"/><w:spacing w:after="80"/></w:pPr><w:r><w:t xml:space="preserve">`)
-			body.WriteString(xmlEsc(fmt.Sprintf("[%d] %s", i+1, ref)))
+			if doc.ReferencesUnnumbered {
+				body.WriteString(xmlEsc(ref))
+			} else {
+				body.WriteString(xmlEsc(fmt.Sprintf("[%d] %s", i+1, ref)))
+			}
 			body.WriteString(`</w:t></w:r></w:p>`)
 		}
 	}

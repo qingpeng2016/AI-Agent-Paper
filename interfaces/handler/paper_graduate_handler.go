@@ -35,6 +35,7 @@ func NewPaperGraduateHandler(db *gorm.DB) *PaperGraduateHandler {
 // (applying 3-layer progressive SKILL.md loading and the Agent's bound model) and records ai_agent_runs.
 func (h *PaperGraduateHandler) completeViaHotPlugAgent(c *gin.Context, uid uint, manuscriptID uint64, sceneCode, userPrompt string) (llmrouter.CompleteResult, string, string) {
 	start := time.Now()
+	userPrompt = h.writingContextHint(uid, manuscriptID) + userPrompt
 	resolved := agentruntime.ResolveSceneSkill(h.db, sceneCode)
 	var llmRes llmrouter.CompleteResult
 	agentCode := "default_router"
@@ -45,6 +46,7 @@ func (h *PaperGraduateHandler) completeViaHotPlugAgent(c *gin.Context, uid uint,
 		skillCode = resolved.Skill.Code
 		layer1N = resolved.Layer1Count
 		llmRes = llmrouter.CompleteWithModelID(c.Request.Context(), h.db, resolved.Agent.ModelConfigID, llmrouter.CompleteRequest{
+			UserID:       uint64(uid),
 			SceneCode:    sceneCode,
 			ManuscriptID: manuscriptID,
 			SystemPrompt: resolved.CompiledPrompt,
@@ -54,6 +56,7 @@ func (h *PaperGraduateHandler) completeViaHotPlugAgent(c *gin.Context, uid uint,
 		})
 	} else {
 		llmRes = llmrouter.Complete(c.Request.Context(), h.db, llmrouter.CompleteRequest{
+			UserID:       uint64(uid),
 			SceneCode:    sceneCode,
 			ManuscriptID: manuscriptID,
 			UserPrompt:   userPrompt,
@@ -497,7 +500,8 @@ func (h *PaperGraduateHandler) ensureSections(uid uint, msID uint64) ([]writingS
 	for _, r := range rows {
 		existing[r.SectionKey] = true
 	}
-	for _, def := range defaultWritingSections {
+	defs := h.effectiveChapters(uid, msID)
+	for _, def := range defs {
 		if existing[def.Key] {
 			continue
 		}
@@ -929,6 +933,71 @@ func (h *PaperGraduateHandler) RunManuscriptAudit(c *gin.Context) {
 			Suggestion: "请在编辑区右侧点击精读矩阵文献键插入可溯源引用",
 		})
 	}
+	// 论文模式感知：占位符未清、字数量级、模式必填章节
+	var modeKind string
+	var modeTarget uint
+	var mrow struct {
+		Kind   string `gorm:"column:manuscript_kind"`
+		Target uint   `gorm:"column:target_words"`
+	}
+	_ = h.db.Table("paper_manuscript").Select("manuscript_kind, target_words").Where("id = ? AND user_id = ?", req.ManuscriptID, uid).Scan(&mrow).Error
+	modeKind, modeTarget = mrow.Kind, mrow.Target
+	if spec, okMode := findGraduateMode(strings.TrimSpace(modeKind)); okMode {
+		requiredMode := map[string]bool{}
+		for _, ch := range spec.Chapters {
+			requiredMode[ch.Key] = true
+		}
+		for _, sec := range sections {
+			if requiredMode[sec.SectionKey] && strings.TrimSpace(sec.BodyMD) == "" &&
+				sec.SectionKey != "abstract" && sec.SectionKey != "intro" && sec.SectionKey != "method" && sec.SectionKey != "conclusion" {
+				formatPassed = false
+				issues = append(issues, auditIssue{
+					Gate:       "format",
+					Severity:   "warn",
+					SectionKey: sec.SectionKey,
+					Message:    fmt.Sprintf("「%s」模式要求的章节「%s」尚未撰写", spec.Name, sec.SectionTitle),
+					Suggestion: "按该模式的章节骨架补齐后再进入投前预审",
+				})
+			}
+		}
+		if modeTarget > 0 && totalWords > modeTarget*13/10 && tpl.WordLimit == 0 {
+			formatPassed = false
+			issues = append(issues, auditIssue{
+				Gate:       "format",
+				Severity:   "warn",
+				SectionKey: "all",
+				Message:    fmt.Sprintf("全文约 %d 字，明显超过「%s」建议篇幅约 %d 字", totalWords, spec.Name, modeTarget),
+				Suggestion: "可用「精简」Diff 工具压缩冗余，或确认是否应切换论文模式",
+			})
+		}
+	}
+	for _, pi := range h.paradigmAuditIssues(uid, req.ManuscriptID, sections) {
+		issues = append(issues, pi)
+		switch pi.Gate {
+		case "citation":
+			citationPassed = false
+		case "claim":
+			claimPassed = false
+		default:
+			formatPassed = false
+		}
+	}
+	for _, sec := range sections {
+		body := sec.BodyMD
+		for _, ph := range []string{"[待补充", "[CITATION NEEDED]", "[待核验]", "[请补充", "[需作者补充"} {
+			if strings.Contains(body, ph) {
+				formatPassed = false
+				issues = append(issues, auditIssue{
+					Gate:       "format",
+					Severity:   "warn",
+					SectionKey: sec.SectionKey,
+					Message:    fmt.Sprintf("章节「%s」仍含未完成占位符「%s」", sec.SectionTitle, ph),
+					Suggestion: "AI 生成时因缺少真实数据/文献留下的占位，请补齐真实内容后再终稿",
+				})
+				break
+			}
+		}
+	}
 	if tpl.WordLimit > 0 && totalWords > tpl.WordLimit {
 		formatPassed = false
 		issues = append(issues, auditIssue{
@@ -1034,13 +1103,22 @@ func (h *PaperGraduateHandler) ExportManuscript(c *gin.Context) {
 		}
 		var matRows []readingMatrixRow
 		_ = h.db.Where("user_id = ? AND (manuscript_id = ? OR manuscript_id = 0)", uid, msID).Order("id ASC").Find(&matRows).Error
-		refs := make([]string, 0, len(matRows))
+		style := h.manuscriptCitationStyle(uid, msID)
+		refEntries := make([]academic.RefEntry, 0, len(matRows))
 		for _, m := range matRows {
-			refs = append(refs, academic.FormatGBT7714(m.AuthorsYear, m.PaperTitle, m.Tags, m.BibtexKey))
+			refEntries = append(refEntries, academic.RefEntry{
+				Key: m.BibtexKey, AuthorsYear: m.AuthorsYear, Title: m.PaperTitle, VenueTags: m.Tags,
+			})
 		}
-		docSecs := make([]ooxml.DocxSection, 0, len(sections)+1)
+		bodies := make([]string, 0, len(sections))
 		for _, s := range sections {
-			docSecs = append(docSecs, ooxml.DocxSection{Title: s.SectionTitle, BodyMD: s.BodyMD})
+			bodies = append(bodies, s.BodyMD)
+		}
+		rendered := academic.RenderCitations(style, bodies, refEntries)
+		refs := rendered.References
+		docSecs := make([]ooxml.DocxSection, 0, len(sections)+1)
+		for i, s := range sections {
+			docSecs = append(docSecs, ooxml.DocxSection{Title: s.SectionTitle, BodyMD: rendered.Bodies[i]})
 		}
 		subtitle := "AIRS AI Research Studio · 学术论文导出稿（支持 Word / WPS 直接编辑）"
 		if includeDisclosure {
@@ -1056,6 +1134,7 @@ func (h *PaperGraduateHandler) ExportManuscript(c *gin.Context) {
 			Subtitle:   subtitle,
 			Sections:   docSecs,
 			References: refs,
+			ReferencesUnnumbered: rendered.AuthorYear,
 			Charts:     buildChartsForDocx(h.db, uid, msID),
 		}
 		data, err := ooxml.BuildDocxFromTemplate(masterDocxPath, doc)
